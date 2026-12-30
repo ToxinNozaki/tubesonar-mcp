@@ -198,8 +198,13 @@ fn outlier_scores(yt: &Yt, videos: &[Video]) -> HashMap<String, f64> {
         .collect()
 }
 
+/// Past 100x the exact number says more about how quiet the channel was than about the video.
 fn x(v: Option<&f64>) -> String {
-    v.map_or("-".into(), |x| if *x >= 10.0 { format!("{x:.0}") } else { format!("{x:.1}") })
+    v.map_or("-".into(), |x| match *x {
+        x if x > 100.0 => "100+".into(),
+        x if x >= 10.0 => format!("{x:.0}"),
+        x => format!("{x:.1}"),
+    })
 }
 
 fn length(v: &Video) -> String {
@@ -455,17 +460,19 @@ fn outliers(yt: &Yt, a: &Args) -> Out {
         videos.retain(|v| subs(v).is_some_and(|s| s <= max));
     }
     videos.retain(|v| scores.get(&v.id).is_some_and(|x| *x >= min));
-    videos.sort_by(|a, b| scores[&b.id].total_cmp(&scores[&a.id]));
+    let rank = |v: &Video| scores[&v.id].min(100.0);
+    videos.sort_by(|a, b| rank(b).total_cmp(&rank(a)).then(b.views.total_cmp(&a.views)));
     if videos.is_empty() {
         return text(with_note(note, format!(
             "Checked {checked} videos from the last {days} days, none reached {min}x. Try more days, a lower min_x or a broader topic."
         )));
     }
-    let mut s = format!("{} of {checked} videos beat {min}x. x = views / median of the channel's last 15 in that format.\nx | views | v/h | age | subs | title | channel | id\n", videos.len());
+    let mut s = format!("{} of {checked} videos beat {min}x. x = views / median of the channel's last 15 in that format.\nx | usual | views | v/h | age | subs | title | channel | id\n", videos.len());
     for v in videos.iter().take(limit) {
         s += &format!(
-            "{} | {} | {} | {} | {} | {} | {} | {}\n",
+            "{} | {} | {} | {} | {} | {} | {} | {} | {}\n",
             x(scores.get(&v.id)),
+            count(v.views / scores[&v.id]),
             count(v.views),
             count(v.vph()),
             age(v.age()),
@@ -615,6 +622,7 @@ fn channel_videos(yt: &Yt, a: &Args) -> Out {
 }
 
 const COMMON: &[&str] = &[
+    "pro", "best", "top", "first", "world", "day", "like", "more", "over", "made", "make", "need", "still",
     "the", "and", "for", "with", "you", "your", "this", "that", "from", "are", "was", "has", "have", "what",
     "when", "how", "why", "who", "can", "not", "but", "all", "his", "her", "she", "him", "they", "them",
     "our", "out", "get", "got", "into", "just", "new", "one", "video", "shorts", "short", "official",
@@ -623,31 +631,45 @@ const COMMON: &[&str] = &[
     "after", "ever", "every",
 ];
 
-/// Guesses a channel's niche from the words and tags its videos share.
-fn niche_of(videos: &[Video]) -> Option<String> {
+/// Guesses a channel's niche from phrases its titles and tags share, or its YouTube topic.
+fn niche_of(videos: &[Video], names: &str, topic: Option<&str>) -> Option<String> {
+    let names = names.to_lowercase();
+    let ok = |w: &str| {
+        w.len() > 2 && !COMMON.contains(&w) && !names.contains(w) && w.chars().any(char::is_alphabetic)
+    };
     let mut n: HashMap<String, usize> = HashMap::new();
     for v in videos {
-        let name = v.channel.to_lowercase();
         let w = words(&v.title);
-        let ok =
-            |w: &str| w.len() > 2 && !COMMON.contains(&w) && !name.contains(w) && w.parse::<i64>().is_err();
         let mut found: HashSet<String> = w.iter().filter(|w| ok(w)).cloned().collect();
         found.extend(w.windows(2).filter(|p| ok(&p[0]) && ok(&p[1])).map(|p| p.join(" ")));
-        found.extend(v.tags.iter().map(|t| t.to_lowercase()).filter(|t| ok(t) && t.len() < 30));
+        for t in &v.tags {
+            let t = words(t);
+            if (1..=3).contains(&t.len()) && t.iter().all(|w| ok(w)) {
+                found.insert(t.join(" "));
+            }
+        }
         for f in found {
             *n.entry(f).or_default() += 1;
         }
     }
-    let mut n: Vec<_> = n.into_iter().filter(|(_, c)| *c >= 2).collect();
-    // Two word phrases say more than single words.
-    n.sort_by_key(|(k, c)| (std::cmp::Reverse(c * if k.contains(' ') { 3 } else { 2 }), k.clone()));
-    let mut out = n.first()?.0.clone();
-    if !out.contains(' ') {
-        if let Some((k, _)) = n.iter().skip(1).find(|(k, _)| !k.contains(' ') && !out.contains(k.as_str())) {
-            out = format!("{out} {k}");
-        }
+    let need = (videos.len() / 10).max(2);
+    let mut n: Vec<_> = n.into_iter().filter(|(_, c)| *c >= need).collect();
+    n.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    if let Some((phrase, _)) = n.iter().find(|(k, _)| k.contains(' ')) {
+        return Some(phrase.clone());
     }
-    Some(out)
+    // One word alone is too vague to search for, so YouTube's own topic goes with it.
+    let topic = topic.map(|t| match t {
+        "Video game culture" => "gaming".to_string(),
+        t => t.split(" (").next().unwrap_or(t).to_lowercase(),
+    });
+    let singles: Vec<&str> = n.iter().map(|(k, _)| k.as_str()).collect();
+    match (topic, singles.as_slice()) {
+        (Some(t), [w, ..]) if !t.contains(*w) => Some(format!("{t} {w}")),
+        (Some(t), _) => Some(t),
+        (None, [a, b, ..]) => Some(format!("{a} {b}")),
+        _ => None,
+    }
 }
 
 fn similar(yt: &Yt, a: &Args) -> Out {
@@ -655,8 +677,14 @@ fn similar(yt: &Yt, a: &Args) -> Out {
     let limit = a.int("limit", 12, 1, 40) as usize;
     let niche = match (a.opt("niche"), &own) {
         (Some(n), _) => n,
-        (None, Some(id)) => niche_of(&yt.uploads(id, Kind::All, false, 50)?)
-            .ok_or("Could not tell this channel's niche from its titles. Pass niche, 2 to 4 words.")?,
+        (None, Some(id)) => {
+            let v = yt.uploads(id, Kind::All, false, 50)?;
+            let c = if yt.key.is_some() { yt.channels(std::slice::from_ref(id))?.pop() } else { None };
+            let c = c.unwrap_or_default();
+            let names = format!("{} {} {}", c.title, c.handle, v.first().map_or("", |v| &v.channel));
+            niche_of(&v, &names, c.topics.first().map(String::as_str))
+                .ok_or("Could not tell this channel's niche from its titles. Pass niche, 2 to 4 words.")?
+        }
         _ => return Err("Give a channel, a niche, or both".into()),
     };
     let base = Search { q: niche.clone(), days: Some(365), ..Default::default() };
@@ -765,63 +793,119 @@ fn video(yt: &Yt, a: &Args) -> Out {
 }
 
 fn matches_filter(filter: &str, c: &str) -> bool {
-    let l = c.to_lowercase();
-    let any = |list: &[&str]| list.iter().any(|p| l.contains(p));
+    let l = c.to_lowercase().replace('\u{2019}', "'");
+    // Only from the start of a word, or "neighboring" would count as "boring".
+    let starts = |i: usize| l[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+    let any = |list: &[&str]| list.iter().any(|p| l.match_indices(p).any(|(i, _)| starts(i)));
     match filter {
         "questions" => {
             l.contains('?')
-                || ["how ", "why ", "what ", "where ", "when ", "who ", "can you ", "does ", "is there "]
-                    .iter()
-                    .any(|p| l.starts_with(p))
+                || [
+                    "how do ",
+                    "how did ",
+                    "how does ",
+                    "how can ",
+                    "how is ",
+                    "how are ",
+                    "why do ",
+                    "why did ",
+                    "why is ",
+                    "why does ",
+                    "why are ",
+                    "what is ",
+                    "what's the ",
+                    "what are ",
+                    "what happened ",
+                    "where is ",
+                    "where can ",
+                    "where did ",
+                    "who is ",
+                    "can you ",
+                    "can someone ",
+                    "does anyone ",
+                    "is there ",
+                    "did they ",
+                    "did he ",
+                    "did she ",
+                ]
+                .iter()
+                .any(|p| l.starts_with(p))
         }
-        "requests" => any(&[
-            "please make",
-            "please do",
-            "pls do",
-            "plz",
-            "can you do",
-            "can you make",
-            "could you",
-            "you should do",
-            "you should make",
-            "you should try",
-            "next video",
-            "part 2",
-            "part two",
-            "do a video",
-            "make a video",
-            "would love to see",
-            "want to see",
-            "i'd love",
-            "do more",
-            "make more",
-            "more of this",
-            "more videos",
-            "tutorial on",
-            "when is the next",
-            "waiting for",
-        ]),
+        "requests" => {
+            let ask = any(&[
+                "please make",
+                "please do",
+                "pls make",
+                "pls do",
+                "plz make",
+                "plz do",
+                "can you do",
+                "can you make",
+                "can you cover",
+                "can you try",
+                "could you do",
+                "could you make",
+                "could you cover",
+                "could you try",
+                "you should do",
+                "you should make",
+                "you should cover",
+                "you should try",
+                "do a video",
+                "make a video",
+                "do another",
+                "make another",
+                "love to see you",
+                "like to see you",
+                "want to see you",
+                "love to see a",
+                "like to see a",
+                "want to see more",
+                "love to see more",
+                "do more",
+                "make more",
+                "more videos",
+                "more of these",
+                "more of this",
+                "more like this",
+                "next video",
+                "need part 2",
+                "need a part 2",
+                "part 2 please",
+                "part two please",
+                "tutorial on",
+                "waiting for part",
+                "when is the next",
+                "when's the next",
+                "bring back",
+            ]);
+            ask && !any(&["don't do more", "stop making", "no more"])
+        }
         "complaints" => any(&[
             "clickbait",
+            "click bait",
             "boring",
             "too long",
             "too loud",
-            "music is",
             "can't hear",
             "annoying",
             "disappointed",
-            "wrong",
             "misleading",
-            "stop ",
-            "hate ",
-            "worst",
             "unwatchable",
-            "ads",
-            "used to be",
+            "too many ads",
+            "used to be better",
+            "used to be good",
             "ai voice",
-            "fake",
-            "skip to",
-            "waste of",
+            "ai slop",
+            "waste of time",
+            "stop using",
+            "stop doing",
+            "hate the",
+            "hate how",
+            "hate when",
+            "unsubscrib",
+            "audio is",
+            "music is too",
         ]),
         _ => true,
     }
@@ -1300,7 +1384,10 @@ fn sponsors(yt: &Yt, a: &Args) -> Out {
             } else {
                 ""
             };
-            s += &format!("  {host} | {sells} videos with offer wording{own}\n");
+            s += &format!(
+                "  {host} | {sells} video{} with offer wording{own}\n",
+                if *sells == 1 { "" } else { "s" }
+            );
         }
         if brands.is_empty() {
             s += "  no brand links with offer wording\n";
@@ -1591,7 +1678,13 @@ mod tests {
                 .iter()
                 .map(|t| Video { title: (*t).into(), channel: "Cop Files".into(), ..Default::default() })
                 .collect();
-        assert_eq!(niche_of(&v).as_deref(), Some("police bodycam"));
+        assert_eq!(niche_of(&v, "Cop Files @copfiles", None).as_deref(), Some("police bodycam"));
+        let v: Vec<Video> = ["Pixel Review: Hm", "Galaxy Review!", "Laptop review 2026"]
+            .iter()
+            .map(|t| Video { title: (*t).into(), tags: vec!["MKBHD".into()], ..Default::default() })
+            .collect();
+        let guess = niche_of(&v, "Marques Brownlee @mkbhd", Some("Technology"));
+        assert_eq!(guess.as_deref(), Some("technology review"));
     }
 
     #[test]
@@ -1605,7 +1698,12 @@ mod tests {
     fn comment_filters() {
         assert!(matches_filter("questions", "How did he get out"));
         assert!(matches_filter("requests", "PLEASE MAKE a part 2"));
+        assert!(!matches_filter("complaints", "Imagine the neighboring homeowners"));
+        assert!(matches_filter("complaints", "So boring now"));
         assert!(!matches_filter("requests", "nice"));
+        assert!(!matches_filter("requests", "Could you imagine being that girl"));
+        assert!(!matches_filter("questions", "When they put ads so you can't skip"));
+        assert!(matches_filter("requests", "I\u{2019}d love to see more of the dog unit"));
     }
 
     #[test]

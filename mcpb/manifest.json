@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "tubesonar",
   "display_name": "TubeSonar",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Free YouTube research: keyword ideas, outliers, competitors, channel audits, comments and transcripts.",
   "long_description": "YouTube research that runs on your computer. Keyword ideas, channels and outliers work right away. A free YouTube API key adds search, comments, tags and subscriber counts.",
   "author": { "name": "Manden March", "url": "https://github.com/ToxinNozaki" },

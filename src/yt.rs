@@ -144,6 +144,7 @@ pub struct Found {
 
 pub struct Yt {
     agent: ureq::Agent,
+    any_ip: ureq::Agent,
     pub store: Store,
     pub key: Option<String>,
     api: String,
@@ -152,7 +153,7 @@ pub struct Yt {
     images: String,
 }
 
-fn agent() -> ureq::Agent {
+fn agent(ip: ureq::config::IpFamily) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig};
     #[cfg(any(windows, target_os = "macos"))]
     let tls = TlsConfig::builder()
@@ -186,6 +187,7 @@ fn agent() -> ureq::Agent {
             .build()
     };
     ureq::Agent::config_builder()
+        .ip_family(ip)
         .tls_config(tls)
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(20)))
@@ -325,7 +327,10 @@ impl Yt {
         let at =
             |real: &str, path: &str| base.as_ref().map_or_else(|| real.to_string(), |b| format!("{b}{path}"));
         Self {
-            agent: agent(),
+            // IPv4 first. Many computers have an IPv6 address that leads nowhere, and waiting for it to
+            // fail costs seconds on every new connection.
+            agent: agent(ureq::config::IpFamily::Ipv4Only),
+            any_ip: agent(ureq::config::IpFamily::Any),
             key: store.key(),
             store,
             api: at("https://www.googleapis.com/youtube/v3", "/api"),
@@ -341,7 +346,7 @@ impl Yt {
             if attempt > 0 {
                 std::thread::sleep(Duration::from_millis(300 * attempt));
             }
-            let mut req = self.agent.get(url);
+            let mut req = if attempt == 1 { &self.any_ip } else { &self.agent }.get(url);
             if let Some(k) = key {
                 // In a header, so the key never ends up in a URL, a log or an error message.
                 req = req.header("X-Goog-Api-Key", k);

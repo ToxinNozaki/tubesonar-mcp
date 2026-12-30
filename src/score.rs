@@ -3,13 +3,17 @@
 use crate::util::{count, quantile, words, DAY};
 use crate::yt::{stem, Video};
 
+/// A channel that usually gets fewer views than this counts as getting this many. Without it, one
+/// lucky video on a nearly unseen channel scores in the tens of thousands.
+pub const FLOOR: f64 = 500.0;
+
 /// Median views of a channel's other recent videos in the same format.
 /// Videos younger than two days are left out while there are enough older ones.
 pub fn baseline(videos: &[Video], skip: &str) -> Option<f64> {
     let others: Vec<&Video> = videos.iter().filter(|v| v.id != skip && v.views > 0.0).collect();
     let settled: Vec<f64> = others.iter().filter(|v| v.age() > 2 * DAY).map(|v| v.views).collect();
     let views = if settled.len() >= 3 { settled } else { others.iter().map(|v| v.views).collect() };
-    (views.len() >= 3).then(|| quantile(&views, 0.5).max(1.0))
+    (views.len() >= 3).then(|| quantile(&views, 0.5).max(FLOOR))
 }
 
 pub fn log_score(v: f64, per_decade: f64, offset: f64) -> f64 {
@@ -264,13 +268,15 @@ mod tests {
     fn baseline_skips_itself_and_new_uploads() {
         let v = [
             video("hit", 9000.0, 5),
-            video("a", 100.0, 5),
-            video("b", 200.0, 9),
-            video("c", 300.0, 20),
+            video("a", 1000.0, 5),
+            video("b", 2000.0, 9),
+            video("c", 3000.0, 20),
             video("new", 1.0, 0),
         ];
-        assert_eq!(baseline(&v, "hit"), Some(200.0));
+        assert_eq!(baseline(&v, "hit"), Some(2000.0));
         assert_eq!(baseline(&v[..2], "hit"), None);
+        let quiet: Vec<Video> = (0..4).map(|i| video(&i.to_string(), 60.0, 9)).collect();
+        assert_eq!(baseline(&quiet, "hit"), Some(FLOOR));
     }
 
     #[test]

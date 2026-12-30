@@ -248,7 +248,7 @@ fn every_tool_works_with_a_key() {
         ],
     );
     let has = |i: usize, part: &str| assert!(r[i].1.contains(part), "answer {i} lacks '{part}':\n{}", r[i].1);
-    has(0, "90 | 900K");
+    has(0, "90 | 10K | 900K");
     has(0, "Police Bodycam: / He Never Saw It Coming | Channel 1 | vid00000001");
     assert!(!r[1].1.contains("vid00000001"));
     has(2, "0:45");
@@ -324,7 +324,7 @@ fn without_a_key_and_with_a_bad_one() {
             ("track", json!({"action": "add", "targets": [chan(1)]})),
         ],
     );
-    assert!(r[0].0 && r[0].1.contains("1.0 | 10K"));
+    assert!(r[0].0 && r[0].1.contains("1.0 | 10K | 10K"));
     assert!(r[1].0 && r[1].1.contains("police bodycam arrests"));
     assert!(!r[2].0 && r[2].1.contains("free YouTube API key"));
     assert!(r[3].0);

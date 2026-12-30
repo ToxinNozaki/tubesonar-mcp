@@ -129,7 +129,7 @@ tubesonar check     # everything you track, handy for a scheduled task
 
 Views, likes, comments, tags and subscriber counts come from YouTube. These are **TubeSonar estimates, not YouTube data**:
 
-- **x (outlier score):** a video's views divided by the median of the channel's last 15 videos in the same format.
+- **x (outlier score):** a video's views divided by the median of the channel's last 15 videos in the same format. Channels that usually get under 500 views count as 500, and anything past 100x shows as 100+.
 - **Keyword demand and competition:** judged from the top 20 ranking videos: their views per day, how big their channels are, how many titles match and how new they are. YouTube does not publish search volume, so no tool outside YouTube has the true number.
 - **Title score:** packaging rules such as length, keyword position and tension. It does not predict clicks.
 - **Earnings:** typical ad rates by category and country. Real rates vary a lot.
