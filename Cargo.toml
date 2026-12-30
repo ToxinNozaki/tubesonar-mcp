@@ -1,0 +1,28 @@
+[package]
+name = "tubesonar"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Free, local YouTube research MCP server: keywords, outliers, competitors, channel audits. One small Rust binary."
+license = "MIT"
+repository = "https://github.com/ToxinNozaki/tubesonar-mcp"
+readme = "README.md"
+keywords = ["mcp", "youtube", "youtube-seo", "claude", "analytics"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# Windows and macOS use the TLS that ships with the system, which keeps the binary small.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true

@@ -1,0 +1,74 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, file: tubesonar-windows-x64.exe }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, file: tubesonar-linux-x64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, file: tubesonar-linux-arm64 }
+          - { os: macos-latest, target: universal, file: tubesonar-macos-universal }
+    runs-on: ${{ matrix.os }}
+    env:
+      # Puts the C runtime inside the Windows program, so it needs nothing else installed.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      - name: The tag has to match the version
+        run: |
+          test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+          grep -q "\"version\": \"${GITHUB_REF_NAME#v}\"" mcpb/manifest.json
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - if: matrix.target != 'universal'
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked --target ${{ matrix.target }}
+          mkdir dist
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          cp "target/${{ matrix.target }}/release/tubesonar$ext" "dist/${{ matrix.file }}"
+      - if: matrix.target == 'universal'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          mkdir dist
+          lipo -create -output "dist/${{ matrix.file }}" target/*-apple-darwin/release/tubesonar
+          codesign --force --sign - "dist/${{ matrix.file }}"
+      - run: ./dist/${{ matrix.file }} version && ./dist/${{ matrix.file }} call keywords seed=minecraft score=0 limit=3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: dist/${{ matrix.file }}
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Build the Claude Desktop extension
+        run: |
+          mkdir -p ext/server
+          cp mcpb/manifest.json assets/icon.png ext/
+          cp dist/tubesonar-windows-x64.exe ext/server/tubesonar.exe
+          cp dist/tubesonar-macos-universal ext/server/tubesonar
+          chmod +x ext/server/tubesonar
+          npx -y @anthropic-ai/mcpb pack ext dist/tubesonar.mcpb
+      - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS && ls -la
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "TubeSonar ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

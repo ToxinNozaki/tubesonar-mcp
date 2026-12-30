@@ -1,0 +1,38 @@
+{
+  "manifest_version": "0.3",
+  "name": "tubesonar",
+  "display_name": "TubeSonar",
+  "version": "0.1.0",
+  "description": "Free YouTube research: keyword ideas, outliers, competitors, channel audits, comments and transcripts.",
+  "long_description": "YouTube research that runs on your computer. Keyword ideas, channels and outliers work right away. A free YouTube API key adds search, comments, tags and subscriber counts.",
+  "author": { "name": "Manden March", "url": "https://github.com/ToxinNozaki" },
+  "repository": { "type": "git", "url": "https://github.com/ToxinNozaki/tubesonar-mcp" },
+  "support": "https://github.com/ToxinNozaki/tubesonar-mcp/issues",
+  "icon": "icon.png",
+  "license": "MIT",
+  "keywords": ["youtube", "youtube-seo", "keyword-research", "outliers", "analytics"],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/tubesonar",
+    "mcp_config": {
+      "command": "${__dirname}/server/tubesonar",
+      "args": ["serve"],
+      "env": { "YOUTUBE_API_KEY": "${user_config.api_key}" },
+      "platform_overrides": {
+        "win32": { "command": "${__dirname}/server/tubesonar.exe" }
+      }
+    }
+  },
+  "user_config": {
+    "api_key": {
+      "type": "string",
+      "title": "YouTube API key (optional, free)",
+      "description": "Adds search, comments, tags and subscriber counts. The README shows how to get one in about 2 minutes.",
+      "sensitive": true,
+      "required": false
+    }
+  },
+  "tools_generated": true,
+  "prompts_generated": true,
+  "compatibility": { "platforms": ["darwin", "win32"] }
+}

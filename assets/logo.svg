@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="TubeSonar">
+  <rect width="512" height="512" rx="112" fill="#17130c"/>
+  <g transform="translate(34 41) scale(.84)">
+  <g fill="none" stroke="#ffb01f" stroke-width="30" stroke-linecap="round">
+    <path d="M262 157a140 140 0 0 1 0 198"/>
+    <path d="M318 101a219 219 0 0 1 0 310" opacity=".62"/>
+    <path d="M374 45a298 298 0 0 1 0 422" opacity=".3"/>
+  </g>
+  <path d="M84 176v160a16 16 0 0 0 24 14l134-80a16 16 0 0 0 0-28l-134-80a16 16 0 0 0-24 14z" fill="#fff6e3"/>
+  </g>
+</svg>
