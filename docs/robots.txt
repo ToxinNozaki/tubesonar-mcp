@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://toxinnozaki.github.io/tubesonar-mcp/sitemap.xml

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TubeSonar</title>
+<link rel="icon" href="/logo.svg">
+<style>
+:root{--bg:#17130c;--side:#120f09;--field:#221c12;--line:#352d1d;--text:#fff6e3;--soft:#c9bc9f;--dim:#9c8f74;--amber:#ffb01f;--bad:#ff8a70;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,"Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:216px minmax(0,1fr);min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+nav{background:var(--side);padding:20px 12px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;overflow:auto}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;padding:0 10px 18px;letter-spacing:-.01em}
+nav img{width:30px;height:30px}
+nav h2{font-size:13px;font-weight:500;color:var(--dim);margin:16px 10px 4px}
+nav button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:7px;color:var(--soft);cursor:pointer}
+nav button:hover{color:var(--text)}
+nav button[aria-current]{background:var(--field);color:var(--text);font-weight:600}
+nav footer{margin-top:auto;padding:16px 10px 0;color:var(--dim);font-size:13px}
+main{padding:32px clamp(18px,4vw,56px) 80px;max-width:1280px;width:100%}
+h1{font-size:27px;line-height:1.2;letter-spacing:-.02em;margin:0 0 4px}
+.about{color:var(--soft);margin:0 0 20px;max-width:64ch}
+form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:26px}
+label{display:grid;gap:5px;font-size:13px;color:var(--soft)}
+label.wide{flex:1 1 320px}
+input,select{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:100%;min-width:104px;height:42px;font-size:15px;color:var(--text)}
+input::placeholder{color:var(--dim)}
+form button{height:42px}
+.go{background:var(--amber);color:#17130c;font-weight:700;border:0;border-radius:8px;padding:10px 20px;cursor:pointer}
+.go:disabled{opacity:.6;cursor:wait}
+.quiet{background:none;border:1px solid var(--line);border-radius:8px;padding:9px 14px;cursor:pointer;color:var(--soft)}
+.quiet:hover{color:var(--text);border-color:var(--dim)}
+.wait{color:var(--soft)}
+.error{border-left:3px solid var(--bad);padding:4px 0 4px 16px;max-width:70ch;overflow-wrap:anywhere}
+.lead{font-size:16px;max-width:76ch;white-space:pre-line;margin:0 0 18px;overflow-wrap:anywhere}
+.lead a,.error a,.note a{color:var(--amber)}
+.note{color:var(--soft);max-width:76ch;margin:0 0 24px;white-space:pre-line;overflow-wrap:anywhere}
+h2.part{font-size:18px;letter-spacing:-.01em;margin:34px 0 14px}
+.ideas{columns:230px;column-gap:28px;padding:0;margin:0 0 24px;list-style:none}
+.ideas button{border:0;background:none;padding:5px 0;text-align:left;cursor:pointer;color:var(--soft)}
+.ideas button:hover{color:var(--amber)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:26px 20px;margin-bottom:26px}
+.card{color:inherit;text-decoration:none;display:block;min-width:0}
+.card .pic{position:relative;aspect-ratio:16/9;background:var(--field);border-radius:10px;overflow:hidden}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card b.x{position:absolute;left:8px;bottom:8px;background:var(--amber);color:#17130c;border-radius:6px;padding:1px 8px;font-size:16px}
+.card .t{font-weight:600;margin-top:9px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card:hover .t{color:var(--amber)}
+.card .m{color:var(--soft);font-size:13px;margin-top:3px}
+.scroll{overflow-x:auto;margin-bottom:24px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:500;color:var(--dim);font-size:13px;padding:0 18px 8px 0;white-space:nowrap}
+th button{border:0;background:none;padding:0;cursor:pointer;color:inherit}
+th button:hover{color:var(--text)}
+td{border-top:1px solid var(--line);padding:9px 18px 9px 0;vertical-align:top}
+td.n{white-space:nowrap}
+td a{color:var(--amber);text-decoration:none}
+td a:hover{text-decoration:underline}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:760px){body{display:block}nav{position:static;height:auto;flex-direction:row;overflow:auto;padding:10px 12px;align-items:center}nav h2,nav footer{display:none}nav .brand{padding:0 8px 0 0}nav .brand span{display:none}nav button{white-space:nowrap}main{padding-top:22px}}
+@media(prefers-reduced-motion:no-preference){.wait::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--amber);margin-left:10px;animation:p 1s infinite alternate}@keyframes p{to{opacity:.2}}}
+</style>
+<nav aria-label="Tools"><div class="brand"><img src="/logo.svg" alt=""><span>TubeSonar</span></div></nav>
+<main>
+  <h1 id="name"></h1><p class="about" id="about"></p>
+  <form id="form"></form>
+  <div id="out" aria-live="polite"></div>
+</main>
+<script>
+const FORMAT=['format','Format','long|Long videos,short|Shorts'],ANY=['format','Format','all|All,long|Long videos,short|Shorts']
+const CHANNEL=['channel','Channel','@handle or link','wide']
+const TOOLS=[
+ ['Find ideas'],
+ ['outliers','Outliers','Videos doing far better than their channel usually does. The clearest sign that an idea works.',[['topic','Topic','retro gaming','wide'],FORMAT,['days','Posted within','90|3 months,30|1 month,365|1 year'],['max_subs','Channel size','|Any size,10000|Under 10K,100000|Under 100K,1000000|Under 1M']],{limit:30}],
+ ['niche','Niche report','What the winners in a niche have in common, and small channels that broke through.',[['topic','Niche','true crime documentary','wide'],FORMAT]],
+ ['keywords','Keywords','What people type into YouTube search, with an estimate of demand and competition.',[['seed','Start with','sourdough bread','wide'],['mode','Kind','related|Related,questions|Questions,longtail|Longer phrases'],['score','Score the first','1|1 keyword,3|3 keywords,5|5 keywords,0|None']],{limit:40}],
+ ['comments','What viewers ask for','Comments from the top videos on a topic, filtered to questions, requests or complaints.',[['topic','Topic','budget meal prep','wide'],['filter','Show','questions|Questions,requests|Requests,complaints|Complaints,all|Everything']],{limit:40}],
+ ['trending','Trending','The fastest videos right now, by views per hour. Leave the topic empty for YouTube\'s popular chart.',[['topic','Topic','optional','wide'],ANY],{limit:30}],
+ ['Look at channels'],
+ ['audit','Channel check','How a channel is really doing, its best and worst videos, and what to fix.',[CHANNEL]],
+ ['channel_videos','Channel videos','Every recent upload, with how it did against the channel\'s own average.',[CHANNEL,ANY,['popular','Order','|Newest,true|Most popular']],{limit:50}],
+ ['similar_channels','Competitors','Channels making the same kind of videos.',[['channel','Channel','@handle or link','wide'],['niche','Niche','optional, 2 to 4 words','wide']],{limit:20}],
+ ['sponsors','Sponsors','Brands in a channel\'s recent descriptions.',[['channels','Channel','@handle or link','wide']]],
+ ['Before you upload'],
+ ['predict','Predictions','What a channel\'s next video should get in its first week, and how often these guesses were right.',[['channel','Channel','@handle or link','wide']]],
+ ['video','Video lookup','Stats, tags and outlier score for any video.',[['videos','Video link','https://youtu.be/...','wide']]],
+ ['Keep track'],
+ ['track','Watchlist','Follow channels for new uploads, growth, and title or thumbnail changes.',[['targets','Add a channel or video','@handle or link','wide']],{action:'add'}],
+ ['status','Settings','Your key, what is left today, and what is stored. To change the key, run tubesonar key in a terminal.',[]],
+]
+const $=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e}
+const nav=document.querySelector('nav'),form=document.getElementById('form'),out=document.getElementById('out')
+let turn=0
+for(const t of TOOLS)nav.append(t.length<2?$('h2',{textContent:t[0]}):$('button',{type:'button',textContent:t[1],onclick:()=>{location.hash=t[0]}}))
+nav.append($('footer',{textContent:'Version {{version}}. Free and open source.'}))
+const link=s=>{const n=$('span');let i=0;for(const m of s.matchAll(/https:\/\/[^\s)]+|\bUC[\w-]{22}\b/g)){n.append(s.slice(i,m.index),$('a',{href:m[0][0]=='U'?'https://www.youtube.com/channel/'+m[0]:m[0],textContent:m[0][0]=='U'?'Open channel':m[0],target:'_blank',rel:'noopener'}));i=m.index+m[0].length}n.append(s.slice(i));return n}
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1)
+const amount=s=>{const m=/^([+-]?[\d.]+)\+?([KMB]?)/.exec(s);return m?m[1]*({K:1e3,M:1e6,B:1e9}[m[2]]||1):null}
+const isVideo=id=>/^[\w-]{11}$/.test(id),isChannel=id=>/^UC[\w-]{22}$/.test(id)
+function cards(head,rows){
+  const at=n=>head.indexOf(n),g=$('div',{className:'cards'})
+  for(const r of rows){const v=n=>at(n)<0?'':r[at(n)],id=v('id')
+    const pic=$('div',{className:'pic'},$('img',{src:`https://i.ytimg.com/vi/${id}/mqdefault.jpg`,alt:'',loading:'lazy'}))
+    if(v('x')&&v('x')!='-')pic.append($('b',{className:'x',textContent:v('x')+'x'}))
+    const m=[v('views')+' views',v('usual')&&'usually '+v('usual'),v('v/h')&&v('v/h')+' an hour',v('age')+' ago']
+    const who=[v('channel'),v('subs')&&v('subs')!='-'&&v('subs')+' subs'].filter(Boolean).join(', ')
+    g.append($('a',{className:'card',href:'https://www.youtube.com/watch?v='+id,target:'_blank',rel:'noopener'},pic,$('div',{className:'t',textContent:v('title')}),$('div',{className:'m',textContent:m.filter(Boolean).join(', ')}),$('div',{className:'m',textContent:who})))}
+  return g}
+function table(head,rows){
+  const k=Math.max(head.indexOf('channel'),head.indexOf('title'));if(k>0){const f=a=>[a[k],...a.slice(0,k),...a.slice(k+1)];head=f(head);rows=rows.map(f)}
+  const body=$('tbody'),show=()=>body.replaceChildren(...rows.map(r=>$('tr',{},...head.map((h,i)=>{const c=r[i]??'',td=$('td',{className:c.length<16?'n':''})
+    if(h=='id'&&(isVideo(c)||isChannel(c)))td.append($('a',{href:'https://www.youtube.com/'+(isVideo(c)?'watch?v=':'channel/')+c,target:'_blank',rel:'noopener',textContent:'Open'}));else td.textContent=c
+    return td}))))
+  let last=-1,dir=1
+  const th=head.map((h,i)=>$('th',{},$('button',{type:'button',textContent:h=='id'?'':cap(h),title:h=='id'?'':'Sort',onclick(){dir=last==i?-dir:-1;last=i;rows.sort((a,b)=>{const[x,y]=[amount(a[i]),amount(b[i])];return dir*(x!=null&&y!=null?x-y:String(a[i]).localeCompare(b[i]))});show()}})))
+  show();return $('div',{className:'scroll'},$('table',{},$('thead',{},$('tr',{},...th)),body))}
+function draw(tool,text){
+  const L=text.trim().split('\n'),box=document.createDocumentFragment();let say=[]
+  const flush=before=>{while(say.length&&!say[say.length-1].trim())say.pop()
+    const last=before&&box.childNodes.length+say.length>1&&say.length&&/^[a-z][^.\d]*(10K subs)?:?$/.test(say[say.length-1])&&say.pop(),s=say.map(cap).join('\n').trim()
+    if(s)box.append($('p',{className:box.childNodes.length?'note':'lead'},link(s)))
+    if(last)box.append($('h2',{className:'part',textContent:cap(last.replace(/:$/,''))}));say=[]}
+  for(let i=0;i<L.length;i++){const head=L[i].split(' | '),next=(L[i+1]||'').split(' | ')
+    if(head.length>1&&next.length==head.length&&/^[a-z]/.test(L[i])&&!/^\s/.test(L[i])){flush(true);const rows=[];while(i+1<L.length&&L[i+1].split(' | ').length==head.length)rows.push(L[++i].split(' | '))
+      box.append(head.includes('id')&&head.includes('title')&&rows.every(r=>isVideo(r[head.indexOf('id')]))&&tool!='my_channel'?cards(head,rows):table(head,rows))}
+    else if(/^  \S.* \| /.test(L[i])){flush(true);const rows=[];while(i<L.length&&/^  \S.* \| /.test(L[i]))rows.push(L[i++].trim().split(' | '));i--;box.append(rows[0].length==5&&isVideo(rows[0][4])?cards(['x','views','age','title','id'],rows.map(r=>[r[0].replace('x',''),...r.slice(1)])):table(rows[0].map(()=>''),rows))}
+    else if(/^\d+ ideas/.test(L[i])){flush();const u=$('ul',{className:'ideas'});box.append($('h2',{className:'part',textContent:L[i].replace(/:$/,'')}),u)
+      while(L[++i]&&L[i].trim()){const q=L[i];u.append($('li',{},$('button',{type:'button',textContent:q,title:'Look up this keyword',onclick(){form.elements.seed.value=q;form.requestSubmit();scrollTo(0,0)}})))}}
+    else say.push(L[i])}
+  flush();return box}
+async function call(tool,args){const r=await fetch('/call',{method:'POST',headers:{'X-Tubesonar':'{{token}}','Content-Type':'application/json'},body:JSON.stringify({tool,args})});if(!r.ok)throw Error(await r.text());return r.json()}
+async function run(tool,args){
+  const me=++turn,b=form.querySelector('.go');if(b)b.disabled=true
+  out.replaceChildren($('p',{className:'wait',textContent:'Looking on YouTube'}))
+  let node
+  try{const r=await call(tool,args);node=r.ok?draw(tool,r.text):$('div',{className:'error'},link(r.text))}
+  catch(e){node=$('div',{className:'error',textContent:/fetch/i.test(e.message)?'TubeSonar is not running. Start it again and reload this page.':e.message})}
+  if(b)b.disabled=false
+  if(me==turn)out.replaceChildren(node)}
+function field([name,label,opts,kind]){
+  const choice=opts.includes('|'),memory='ts.'+name
+  const e=choice?$('select',{name}):$('input',{name,placeholder:opts,autocomplete:'off',required:kind=='wide'&&!opts.startsWith('optional')})
+  if(choice)for(const o of opts.split(',')){const[v,t]=o.split('|');e.append($('option',{value:v,textContent:t}))}
+  else if(kind=='wide'){try{e.value=sessionStorage.getItem(memory)||''}catch{}e.addEventListener('change',()=>{try{sessionStorage.setItem(memory,e.value)}catch{}})}
+  return $('label',{className:kind?'wide':''},label,e)}
+function open_(){
+  const t=TOOLS.find(t=>t.length>1&&t[0]==location.hash.slice(1))||TOOLS[1],[tool,name,about,fields,extra={}]=t;turn++
+  document.getElementById('name').textContent=name;document.getElementById('about').textContent=about;document.title=name+' - TubeSonar'
+  for(const b of nav.querySelectorAll('button'))b.textContent==name?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')
+  out.replaceChildren();form.replaceChildren(...fields.map(field))
+  if(fields.length)form.append($('button',{className:'go',textContent:tool=='track'?'Add':'Search'}))
+  if(tool=='track'){form.append($('button',{type:'button',className:'quiet',textContent:'Check for changes',onclick:()=>run('track',{action:'check'})}));run('track',{action:'list'})}
+  if(tool=='status')run('status',{})
+  form.onsubmit=e=>{e.preventDefault();const a={...extra}
+    for(const[k,v]of new FormData(form)){const s=v.trim();if(!s)continue
+      a[k]=['targets','channels','videos'].includes(k)?s.split(/[\s,]+/):['days','score','max_subs'].includes(k)?+s:k=='popular'?true:s}
+    run(tool,a)}
+  const f=form.querySelector('input');if(f&&matchMedia('(min-width:761px)').matches)f.focus()}
+addEventListener('hashchange',open_);open_()
+</script>
+</html>

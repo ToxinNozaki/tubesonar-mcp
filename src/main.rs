@@ -1,8 +1,13 @@
+mod app;
 mod mcp;
+mod more;
+mod owner;
 mod score;
+mod secret;
 mod setup;
 mod store;
 mod tools;
+mod update;
 mod util;
 mod yt;
 
@@ -11,17 +16,22 @@ use std::io::IsTerminal;
 use std::process::ExitCode;
 
 const HELP: &str = "\
-TubeSonar, free YouTube research for AI assistants
+TubeSonar, free YouTube research with or without an AI assistant
 
+  tubesonar app                open TubeSonar in your browser
   tubesonar setup              save an API key and add TubeSonar to your MCP clients
   tubesonar key                add or change the API key
-  tubesonar install            only add TubeSonar to your MCP clients
-  tubesonar serve              run the MCP server (your client does this for you)
+  tubesonar login [file]       sign in to your own channel for private stats, read only
+  tubesonar logout             sign out and delete the login
+  tubesonar update             get the newest version
   tubesonar check              check everything you track, good for a scheduled task
   tubesonar status             quota left today
   tubesonar tools              list the tools
   tubesonar call TOOL k=v ...  run one tool, for example:
                                tubesonar call keywords seed=\"police bodycam\"
+  tubesonar backtest           which title patterns go with views, over all videos seen so far
+  tubesonar install            only add TubeSonar to your MCP clients
+  tubesonar serve              run the MCP server (your client does this for you)
 ";
 
 /// Turns `days=30 popular=true channels=[\"a\",\"b\"] topic=cats` into tool arguments.
@@ -53,10 +63,7 @@ fn run(name: &str, args: &Map<String, Value>) -> Result<(), String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        None if std::io::stdin().is_terminal() => {
-            print!("{HELP}");
-            Ok(())
-        }
+        None if std::io::stdin().is_terminal() => app::serve(true),
         None | Some("serve") => {
             mcp::serve(yt::Yt::new(store::Store::open()));
             Ok(())
@@ -64,10 +71,15 @@ fn main() -> ExitCode {
         Some("setup") => setup::setup(),
         Some("key") => setup::key(),
         Some("install") => setup::install(),
+        Some("app") => app::serve(args.get(1).is_none_or(|a| a != "--no-open")),
+        Some("update") => update::update(),
+        Some("login") => owner::login(args.get(1)),
+        Some("logout") => owner::logout(),
+        Some("backtest") => more::backtest(&yt::Yt::new(store::Store::open())).map(|s| println!("{s}")),
         Some("status") => run("status", &Map::new()),
         Some("check") => run("track", &Map::from_iter([("action".to_string(), "check".into())])),
         Some("tools") => {
-            for t in tools::definitions().as_array().into_iter().flatten() {
+            for t in tools::definitions(&yt::Yt::new(store::Store::open())).as_array().into_iter().flatten() {
                 println!("{}: {}", t["name"].as_str().unwrap_or(""), t["description"].as_str().unwrap_or(""));
             }
             Ok(())

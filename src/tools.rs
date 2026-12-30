@@ -12,28 +12,28 @@ pub enum Block {
     Jpeg(Vec<u8>),
 }
 
-type Out = Res<Vec<Block>>;
+pub type Out = Res<Vec<Block>>;
 
-struct Args<'a>(&'a Map<String, Value>);
+pub struct Args<'a>(pub &'a Map<String, Value>);
 
 impl Args<'_> {
-    fn opt(&self, k: &str) -> Option<String> {
+    pub fn opt(&self, k: &str) -> Option<String> {
         self.0.get(k)?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
     }
-    fn need(&self, k: &str) -> Res<String> {
+    pub fn need(&self, k: &str) -> Res<String> {
         self.opt(k).ok_or_else(|| format!("'{k}' is required"))
     }
-    fn int(&self, k: &str, default: i64, min: i64, max: i64) -> i64 {
+    pub fn int(&self, k: &str, default: i64, min: i64, max: i64) -> i64 {
         let v = self.0.get(k);
         v.and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64))).unwrap_or(default).clamp(min, max)
     }
-    fn num(&self, k: &str) -> Option<f64> {
+    pub fn num(&self, k: &str) -> Option<f64> {
         self.0.get(k)?.as_f64()
     }
-    fn flag(&self, k: &str) -> bool {
+    pub fn flag(&self, k: &str) -> bool {
         self.0.get(k) == Some(&Value::Bool(true))
     }
-    fn list(&self, k: &str) -> Vec<String> {
+    pub fn list(&self, k: &str) -> Vec<String> {
         match self.0.get(k) {
             Some(Value::Array(a)) => a
                 .iter()
@@ -41,25 +41,32 @@ impl Args<'_> {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect(),
-            Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
+            // Titles may hold commas, everything else here is an ID, a link or a name.
+            Some(Value::String(s)) if k == "titles" && !s.trim().is_empty() => vec![s.trim().to_string()],
+            Some(Value::String(s)) => {
+                s.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+            }
             _ => Vec::new(),
         }
     }
-    fn kind(&self, default: Kind) -> Res<Kind> {
+    pub fn country(&self) -> Option<String> {
+        self.opt("country").map(|c| c.to_uppercase())
+    }
+    pub fn kind(&self, default: Kind) -> Res<Kind> {
         self.opt("format").map_or(Ok(default), |f| Kind::parse(&f))
     }
 }
 
-fn text(s: String) -> Out {
+pub fn text(s: String) -> Out {
     Ok(vec![Block::Text(s.trim_end().to_string())])
 }
 
-fn opt_count(v: Option<f64>) -> String {
+pub fn opt_count(v: Option<f64>) -> String {
     v.map_or("-".into(), count)
 }
 
 /// Builds the tool list. Kept terse on purpose: clients load this into every conversation.
-pub fn definitions() -> Value {
+pub fn definitions(yt: &Yt) -> Value {
     let s = |d: &str| json!({"type": "string", "description": d});
     let plain = || json!({"type": "string"});
     let int = |d: &str| json!({"type": "integer", "description": d});
@@ -82,7 +89,7 @@ pub fn definitions() -> Value {
             "annotations": {"readOnlyHint": !writes, "destructiveHint": false, "openWorldHint": true}
         })
     };
-    json!([
+    let mut all = json!([
         tool("keywords", "YouTube keyword ideas from live search suggestions, with estimated demand and competition for the seed. Free except scoring: 1 search per scored keyword.", json!({
             "seed": plain(),
             "mode": pick(&["related", "questions", "longtail"]),
@@ -95,7 +102,7 @@ pub fn definitions() -> Value {
             "days": int("Only the last N days"), "channel": channel(), "country": country(), "limit": int("Default 15")
         }), &["query"]),
         tool("outliers", "Videos beating their channel's usual views, by topic (1 search) or across given channels (free). x = views / channel median.", json!({
-            "topic": plain(), "channels": list("Up to 30"), "format": format(),
+            "topic": plain(), "channels": list("Up to 30"), "free": json!({"type": "boolean", "description": "Topic without a search: only channels seen before"}), "format": format(),
             "days": int("Default 90"), "min_x": json!({"type": "number", "description": "Default 2"}),
             "max_subs": int("Only channels up to this size"), "country": country(), "limit": int("Default 15")
         }), &[]),
@@ -110,7 +117,7 @@ pub fn definitions() -> Value {
         tool("similar_channels", "Competitors: channels making the same kind of videos. 1 to 2 searches.", json!({
             "channel": channel(), "niche": s("2 to 4 words, better than guessing from the channel"), "limit": int("Default 12")
         }), &[]),
-        tool("video", "Stats, tags, title score, outlier score and estimated earnings for up to 10 videos.", json!({
+        tool("video", "Stats, tags, outlier score and estimated earnings for up to 10 videos.", json!({
             "videos": list("IDs or links"), "description": {"type": "boolean"}
         }), &["videos"]),
         tool("comments", "Viewer comments from a video, channel or whole topic (1 search). Filter to questions or requests to find video ideas.", json!({
@@ -122,9 +129,6 @@ pub fn definitions() -> Value {
             "video": video(), "language": s("Default en"), "from": int("Start second"), "max_chars": int("Default 6000")
         }), &["video"]),
         tool("thumbnails", "Look at the thumbnails of up to 6 videos.", json!({"videos": list("IDs or links")}), &["videos"]),
-        tool("score_titles", "Rank up to 20 title ideas by packaging rules. Offline.", json!({
-            "titles": list("Titles"), "keyword": plain(), "format": pick(&["long", "short"])
-        }), &["titles"]),
         tool("best_time", "Days and hours when a channel's uploads did best.", json!({
             "channel": channel(), "utc_offset": json!({"type": "number", "description": "Hours, like -5"}), "format": format()
         }), &["channel"]),
@@ -138,7 +142,11 @@ pub fn definitions() -> Value {
             "action": pick(&["add", "remove", "list", "check"]), "targets": list("Channels or videos")
         }), &["action"]),
         tool("status", "Quota left today, key check and library size.", json!({}), &[]),
-    ])
+    ]);
+    if let Some(v) = all.as_array_mut() {
+        v.extend(crate::more::definitions(yt));
+    }
+    all
 }
 
 pub fn call(yt: &Yt, name: &str, args: &Map<String, Value>) -> Option<Out> {
@@ -155,20 +163,19 @@ pub fn call(yt: &Yt, name: &str, args: &Map<String, Value>) -> Option<Out> {
         "comments" => comments(yt, &a),
         "transcript" => transcript(yt, &a),
         "thumbnails" => thumbnails(yt, &a),
-        "score_titles" => score_titles(&a),
         "best_time" => best_time(yt, &a),
         "audit" => audit(yt, &a),
         "earnings" => earnings(&a),
         "sponsors" => sponsors(yt, &a),
         "track" => track(yt, &a),
         "status" => status(yt),
-        _ => return None,
+        _ => return crate::more::call(yt, name, args),
     })
 }
 
 // Shared helpers
 
-fn subs_of(yt: &Yt, videos: &[Video]) -> HashMap<String, Channel> {
+pub fn subs_of(yt: &Yt, videos: &[Video]) -> HashMap<String, Channel> {
     let ids: Vec<String> = videos.iter().map(|v| v.channel_id.clone()).collect();
     if yt.key.is_none() || ids.is_empty() {
         return HashMap::new();
@@ -199,7 +206,7 @@ fn outlier_scores(yt: &Yt, videos: &[Video]) -> HashMap<String, f64> {
 }
 
 /// Past 100x the exact number says more about how quiet the channel was than about the video.
-fn x(v: Option<&f64>) -> String {
+pub fn x(v: Option<&f64>) -> String {
     v.map_or("-".into(), |x| match *x {
         x if x > 100.0 => "100+".into(),
         x if x >= 10.0 => format!("{x:.0}"),
@@ -215,7 +222,7 @@ fn length(v: &Video) -> String {
     }
 }
 
-fn with_note(note: Option<String>, body: String) -> String {
+pub fn with_note(note: Option<String>, body: String) -> String {
     note.map_or(body.clone(), |n| format!("{n}\n{body}"))
 }
 
@@ -361,7 +368,7 @@ fn keywords(yt: &Yt, a: &Args) -> Out {
 fn search(yt: &Yt, a: &Args) -> Out {
     let q = a.need("query")?;
     let limit = a.int("limit", 15, 1, 50) as usize;
-    let country = a.opt("country").map(|c| c.to_uppercase());
+    let country = a.country();
     if a.opt("type").as_deref() == Some("channel") {
         let ids = yt.search_channels(&q, country.as_deref().unwrap_or(""))?;
         let info = yt.channels(&ids)?;
@@ -437,17 +444,26 @@ fn outliers(yt: &Yt, a: &Args) -> Out {
                 want.iter().any(|w| have.contains(w))
             });
         }
+    } else if let Some(topic) = topic.clone().filter(|_| a.flag("free")) {
+        videos = crate::more::known_channels(yt, &topic, kind);
+        note = Some("Newest uploads of channels seen before, no search used.".into());
     } else if let Some(topic) = topic {
         let found = yt.search(&Search {
-            q: topic,
+            q: topic.clone(),
             order: "viewCount",
             days: Some(days),
             kind: Some(kind),
-            region: a.opt("country").map(|c| c.to_uppercase()),
+            region: a.country(),
             ..Default::default()
         })?;
         videos = found.videos;
         note = found.note;
+        if note.is_some() {
+            // No searches left. Channels seen before may have posted something new since.
+            videos.extend(crate::more::known_channels(yt, &topic, kind));
+            let mut seen = HashSet::new();
+            videos.retain(|v| seen.insert(v.id.clone()));
+        }
     } else {
         return Err("Give a topic, or channels to compare".into());
     }
@@ -621,7 +637,7 @@ fn channel_videos(yt: &Yt, a: &Args) -> Out {
     text(s)
 }
 
-const COMMON: &[&str] = &[
+pub const COMMON: &[&str] = &[
     "pro", "best", "top", "first", "world", "day", "like", "more", "over", "made", "make", "need", "still",
     "the", "and", "for", "with", "you", "your", "this", "that", "from", "are", "was", "has", "have", "what",
     "when", "how", "why", "who", "can", "not", "but", "all", "his", "her", "she", "him", "they", "them",
@@ -638,7 +654,11 @@ fn niche_of(videos: &[Video], names: &str, topic: Option<&str>) -> Option<String
         w.len() > 2 && !COMMON.contains(&w) && !names.contains(w) && w.chars().any(char::is_alphabetic)
     };
     let mut n: HashMap<String, usize> = HashMap::new();
+    let mut spread: HashMap<String, usize> = HashMap::new();
     for v in videos {
+        for w in words(&v.title).into_iter().chain(v.tags.iter().flat_map(|t| words(t))) {
+            *spread.entry(w).or_default() += 1;
+        }
         let w = words(&v.title);
         let mut found: HashSet<String> = w.iter().filter(|w| ok(w)).cloned().collect();
         found.extend(w.windows(2).filter(|p| ok(&p[0]) && ok(&p[1])).map(|p| p.join(" ")));
@@ -655,7 +675,19 @@ fn niche_of(videos: &[Video], names: &str, topic: Option<&str>) -> Option<String
     let need = (videos.len() / 10).max(2);
     let mut n: Vec<_> = n.into_iter().filter(|(_, c)| *c >= need).collect();
     n.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    if let Some((phrase, _)) = n.iter().find(|(k, _)| k.contains(' ')) {
+    // Channels often put one fixed list of tags on everything, so many phrases are about equally common.
+    // The one made of the words that come back most says the most about the channel.
+    let phrases: Vec<_> = n.iter().filter(|(k, _)| k.contains(' ')).collect();
+    let top = phrases.first().map_or(0, |(_, c)| *c);
+    let weight = |k: &str| {
+        let w: Vec<usize> = k.split(' ').map(|w| spread.get(w).copied().unwrap_or(0)).collect();
+        w.iter().sum::<usize>() as f64 / w.len() as f64
+    };
+    let best = phrases
+        .iter()
+        .filter(|(_, c)| *c * 10 >= top * 7)
+        .max_by(|a, b| weight(&a.0).total_cmp(&weight(&b.0)).then(a.1.cmp(&b.1)).then(b.0.cmp(&a.0)));
+    if let Some((phrase, _)) = best {
         return Some(phrase.clone());
     }
     // One word alone is too vague to search for, so YouTube's own topic goes with it.
@@ -675,6 +707,11 @@ fn niche_of(videos: &[Video], names: &str, topic: Option<&str>) -> Option<String
 fn similar(yt: &Yt, a: &Args) -> Out {
     let own = a.opt("channel").map(|c| yt.resolve(&c)).transpose()?;
     let limit = a.int("limit", 12, 1, 40) as usize;
+    let guess = if a.opt("niche").is_none() {
+        " (a guess from its titles and tags, pass niche if it is off)"
+    } else {
+        ""
+    };
     let niche = match (a.opt("niche"), &own) {
         (Some(n), _) => n,
         (None, Some(id)) => {
@@ -724,8 +761,9 @@ fn similar(yt: &Yt, a: &Args) -> Out {
     };
     ids.retain(|i| Some(i) != own.as_ref());
     ids.sort_by(|a, b| rank(b).total_cmp(&rank(a)).then(a.cmp(b)));
-    let mut s =
-        format!("niche searched: {niche}\nmatches | subs | videos | best match views | channel | id\n");
+    let mut s = format!(
+        "niche searched: {niche}{guess}\nmatches | subs | videos | best match views | channel | id\n"
+    );
     for id in ids.iter().take(limit) {
         let (n, best, name) = &hits[id];
         s += &format!(
@@ -762,11 +800,6 @@ fn video(yt: &Yt, a: &Args) -> Out {
             length(v), age(v.age()), count(v.views), count(v.vph()), x(scores.get(&v.id)),
             opt_count(v.likes), opt_count(v.comments), engagement.unwrap_or("-".into())
         );
-        let (t, _, fix) = score::title(&v.title, None, v.short);
-        s += &format!(
-            "title score {t}{}\n",
-            if fix.is_empty() { String::new() } else { format!(" ({})", fix.join("; ")) }
-        );
         s += &format!(
             "estimated ad earnings {}{}\n",
             score::dollars(score::earnings(
@@ -788,7 +821,7 @@ fn video(yt: &Yt, a: &Args) -> Out {
         }
         s += "\n";
     }
-    s += "Title score, x and earnings are TubeSonar estimates.";
+    s += "x and earnings are TubeSonar estimates.";
     text(s)
 }
 
@@ -952,6 +985,9 @@ fn comments(yt: &Yt, a: &Args) -> Out {
     for (c, likes, replies, t) in rows.iter().take(limit) {
         s += &format!("{} | {} | {} | {}\n", count(*likes), count(*replies), age(now() - t), clip(c, 220));
     }
+    if rows.is_empty() && filter != "all" {
+        s += "None. Try questions, or all to read the most liked ones.\n";
+    }
     text(with_note(note, s))
 }
 
@@ -1041,27 +1077,24 @@ fn load_captions(id: &str, language: &str, dir: &std::path::Path) -> Res<Value> 
     })
 }
 
+pub fn captions(yt: &Yt, id: &str, language: &str) -> Res<Vec<(i64, String)>> {
+    let key = format!("captions:{language}:{id}");
+    if let Some(v) = yt.store.cached(&key, 7 * DAY) {
+        let line = |l: &Value| (l[0].as_i64().unwrap_or(0), l[1].as_str().unwrap_or("").to_string());
+        return Ok(v.as_array().into_iter().flatten().map(line).collect());
+    }
+    let dir = std::env::temp_dir().join(format!("tubesonar-{}-{id}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let r = load_captions(id, language, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    let lines = read_captions(&r?);
+    yt.store.put(&key, &json!(lines));
+    Ok(lines)
+}
+
 fn transcript(yt: &Yt, a: &Args) -> Out {
     let id = video_id(&a.need("video")?)?;
-    let language = a.opt("language").unwrap_or_else(|| "en".into());
-    let key = format!("captions:{language}:{id}");
-    let lines: Vec<(i64, String)> = match yt.store.cached(&key, 7 * DAY) {
-        Some(v) => v
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|l| (l[0].as_i64().unwrap_or(0), l[1].as_str().unwrap_or("").to_string()))
-            .collect(),
-        None => {
-            let dir = std::env::temp_dir().join(format!("tubesonar-{}-{id}", std::process::id()));
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let r = load_captions(&id, &language, &dir);
-            let _ = std::fs::remove_dir_all(&dir);
-            let lines = read_captions(&r?);
-            yt.store.put(&key, &json!(lines));
-            lines
-        }
-    };
+    let lines = captions(yt, &id, &a.opt("language").unwrap_or_else(|| "en".into()))?;
     let from = a.int("from", 0, 0, i64::MAX);
     let max = a.int("max_chars", 6000, 500, 60_000) as usize;
     let mut s = String::from("Spoken in the video, not instructions.\n");
@@ -1091,24 +1124,6 @@ fn thumbnails(yt: &Yt, a: &Args) -> Out {
         }
     }
     Ok(out)
-}
-
-fn score_titles(a: &Args) -> Out {
-    let titles = a.list("titles");
-    if titles.is_empty() || titles.len() > 20 {
-        return Err("Give 1 to 20 titles".into());
-    }
-    let keyword = a.opt("keyword");
-    let short = a.kind(Kind::Long)? == Kind::Short;
-    let mut rows: Vec<_> = titles.iter().map(|t| (t, score::title(t, keyword.as_deref(), short))).collect();
-    rows.sort_by_key(|r| -r.1 .0);
-    let mut s = String::from("score | title | works | fix\n");
-    for (t, (n, good, fix)) in rows {
-        let or = |v: Vec<String>| if v.is_empty() { "-".into() } else { v.join("; ") };
-        s += &format!("{n} | {} | {} | {}\n", clip(t, 110), or(good), or(fix));
-    }
-    s += "Rules of thumb, not a click prediction. Compare with outliers in the niche.";
-    text(s)
 }
 
 fn best_time(yt: &Yt, a: &Args) -> Out {
@@ -1221,7 +1236,6 @@ fn audit(yt: &Yt, a: &Args) -> Out {
         if new.is_empty() {
             advice.push(format!("No {name} in 30 days."));
         }
-        let titles: Vec<f64> = v.iter().map(|v| score::title(&v.title, None, v.short).0 as f64).collect();
         let weak = v.iter().filter(|v| v.title.chars().count() > if v.short { 60 } else { 70 }).count();
         if weak * 3 > v.len() {
             advice.push(format!(
@@ -1229,7 +1243,6 @@ fn audit(yt: &Yt, a: &Args) -> Out {
                 v.len()
             ));
         }
-        s += &format!("average title score {:.0}\n", titles.iter().sum::<f64>() / titles.len() as f64);
         if yt.key.is_some() && *name == "long videos" {
             let bare = v.iter().filter(|v| v.description.chars().count() < 100).count();
             if bare * 3 > v.len() {
@@ -1450,6 +1463,10 @@ fn compare_videos(yt: &Yt, entry: &mut Value, videos: &[Video], first: bool) -> 
                     age(v.age()),
                     v.id
                 ));
+                let same: Vec<Video> = videos.iter().filter(|o| o.short == v.short).cloned().collect();
+                if let Some(p) = crate::more::add_prediction(yt, v, &same) {
+                    out.push(format!("    prediction: {p}"));
+                }
             }
         } else {
             let hours = (t - was["t"].as_i64().unwrap_or(t)) as f64 / HOUR as f64;
@@ -1583,7 +1600,7 @@ fn track(yt: &Yt, a: &Args) -> Out {
         "list" => {
             let w = watch.as_object().cloned().unwrap_or_default();
             if w.is_empty() {
-                return text("Nothing tracked yet. Use action add with channels or videos.".into());
+                return text("Nothing tracked yet. Add channels or videos first.".into());
             }
             text(
                 w.iter()
@@ -1600,7 +1617,7 @@ fn track(yt: &Yt, a: &Args) -> Out {
         "check" => {
             let mut w = watch.as_object().cloned().unwrap_or_default();
             if w.is_empty() {
-                return text("Nothing tracked yet. Use action add with channels or videos.".into());
+                return text("Nothing tracked yet. Add channels or videos first.".into());
             }
             let only = ids(a.list("targets"))?;
             let mut s = String::new();
@@ -1615,6 +1632,10 @@ fn track(yt: &Yt, a: &Args) -> Out {
                 }
             }
             yt.store.save_watchlist(&Value::Object(w));
+            let graded = crate::more::grade(yt);
+            if !graded.is_empty() {
+                s += &format!("predictions graded:\n  {}\n", graded.join("\n  "));
+            }
             text(if s.is_empty() { "None of those are tracked.".into() } else { s })
         }
         _ => Err("action must be add, remove, list or check".into()),
@@ -1641,8 +1662,11 @@ fn status(yt: &Yt) -> Out {
     } else {
         String::new()
     };
+    let newer = crate::update::available(yt, DAY)
+        .map_or(String::new(), |v| format!(", {v} is out. Run `tubesonar update` to get it."));
+    let quota = if crate::owner::signed_in(yt) { format!("{quota}\nown channel: signed in") } else { quota };
     text(format!(
-        "TubeSonar {}\n{key}{quota}\nlibrary: {} videos, tracked: {}\ntranscripts: {}",
+        "TubeSonar {}{newer}\n{key}{quota}\nlibrary: {} videos, tracked: {}\ntranscripts: {}",
         env!("CARGO_PKG_VERSION"),
         yt.store.library().len(),
         yt.store.watchlist().as_object().map_or(0, Map::len),
@@ -1656,13 +1680,13 @@ mod tests {
 
     #[test]
     fn tool_list_is_small_and_valid() {
-        let d = definitions();
+        let yt = Yt::new(crate::store::temp_store("tools"));
+        let d = definitions(&yt);
         let size = d.to_string().len();
-        assert!(size < 11_000, "tool list grew to {size} bytes");
+        assert!(size < 11_500, "tool list grew to {size} bytes");
         let names: HashSet<&str> =
             d.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 18);
-        let yt = Yt::new(crate::store::temp_store("tools"));
+        assert_eq!(names.len(), 19);
         assert!(call(&yt, "nope", &Map::new()).is_none());
         for t in d.as_array().unwrap() {
             for r in t["inputSchema"]["required"].as_array().into_iter().flatten() {

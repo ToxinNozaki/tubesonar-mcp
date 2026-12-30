@@ -22,7 +22,7 @@ const PROMPTS: [(&str, &str, &str, &str); 3] = [
     ("video_ideas", "Find video ideas backed by data", "niche",
      "Find 5 video ideas for this niche: {}. Use TubeSonar: outliers for the topic, keywords with mode questions, and comments with filter requests. For each idea give a title, why the data supports it (name the video or comment), and the first 10 seconds. Drop ideas you cannot support."),
     ("package_video", "Titles and thumbnail direction for a video", "topic",
-     "Package a YouTube video about: {}. Use TubeSonar: outliers for the topic, then thumbnails for the best 6. Say what the winners share, write 10 titles, rank them with score_titles, and describe 2 thumbnail concepts that fit the top title without copying anyone."),
+     "Package a YouTube video about: {}. Use TubeSonar: niche for the topic, outliers, then thumbnails for the best 6. Say what the winners share, write 10 titles, pick the best 3 and say why, and describe 2 thumbnail concepts that fit the top title without copying anyone."),
     ("channel_review", "Honest review of a channel with next steps", "channel",
      "Review this YouTube channel: {}. Use TubeSonar: audit, then similar_channels, then outliers across the closest 5 channels. Tell me plainly what works, what does not, and the next 3 videos to make."),
 ];
@@ -100,7 +100,7 @@ pub fn handle(yt: &Yt, msg: &Value) -> Option<Value> {
             "_meta": {"io.modelcontextprotocol/serverInfo": server_info()}, "instructions": INSTRUCTIONS
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools::definitions()})),
+        "tools/list" => Ok(json!({"tools": tools::definitions(yt)})),
         "tools/call" => call_tool(yt, params),
         "prompts/list" => Ok(json!({"prompts": PROMPTS.map(|(name, about, arg, _)| json!({
             "name": name, "description": about, "arguments": [{"name": arg, "required": true}]

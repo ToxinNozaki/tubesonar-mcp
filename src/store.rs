@@ -1,6 +1,7 @@
 //! Everything TubeSonar keeps on disk: a cache, today's quota, the video library and the watchlist.
 //! Nothing taken from YouTube is kept longer than 30 days.
 
+use crate::secret;
 use crate::util::{now, quota_day, DAY};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -49,6 +50,21 @@ pub fn write_atomic(path: &Path, data: &str) -> io::Result<()> {
     })
 }
 
+/// Like `write_atomic`, but nobody else on the computer can read the file, not even for a moment.
+fn write_private(path: &Path, data: &str) -> io::Result<()> {
+    if let Some(p) = path.parent() {
+        fs::create_dir_all(p)?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    io::Write::write_all(&mut o.open(&tmp)?, data.as_bytes())?;
+    fs::rename(&tmp, path)
+}
+
 impl Store {
     pub fn open() -> Self {
         let dir = env::var_os("TUBESONAR_HOME")
@@ -80,21 +96,34 @@ impl Store {
             // Clients may pass an unfilled placeholder through as is.
             (!s.is_empty() && !s.starts_with("${")).then_some(s)
         };
-        env::var("YOUTUBE_API_KEY")
-            .ok()
-            .and_then(clean)
-            .or_else(|| fs::read_to_string(self.dir.join("key")).ok().and_then(clean))
+        env::var("YOUTUBE_API_KEY").ok().and_then(clean).or_else(|| self.secret("key").and_then(clean))
     }
 
-    pub fn save_key(&self, key: &str) -> io::Result<()> {
-        let path = self.dir.join("key");
-        write_atomic(&path, key.trim())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    pub fn secret(&self, name: &str) -> Option<String> {
+        let text = fs::read_to_string(self.dir.join(name)).ok()?;
+        let value = secret::open(&text)?;
+        // Versions before 0.2 kept the key as plain text.
+        if cfg!(windows) && !secret::is_sealed(&text) {
+            let _ = self.save_secret(name, &value);
         }
-        Ok(())
+        Some(value)
+    }
+
+    pub fn save_secret(&self, name: &str, value: &str) -> io::Result<()> {
+        let path = self.dir.join(name);
+        write_private(&path, &secret::seal(value.trim()))
+    }
+
+    pub fn forget_secret(&self, name: &str) {
+        let _ = fs::remove_file(self.dir.join(name));
+    }
+
+    pub fn predictions(&self) -> Value {
+        self.read_json("predictions.json").filter(Value::is_array).unwrap_or_else(|| json!([]))
+    }
+
+    pub fn save_predictions(&self, v: &Value) {
+        self.write_json("predictions.json", v);
     }
 
     fn cache_path(&self, key: &str) -> PathBuf {

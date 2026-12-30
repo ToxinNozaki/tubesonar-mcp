@@ -3,6 +3,7 @@
 use crate::store::{Seen, Store};
 use crate::util::*;
 use serde_json::{json, Value};
+use std::sync::Mutex;
 use std::time::Duration;
 
 pub type Res<T> = Result<T, String>;
@@ -142,6 +143,9 @@ pub struct Found {
     pub note: Option<String>,
 }
 
+/// Set for ten minutes after YouTube refuses a feed. Shared by every running copy through the cache folder.
+const FEED_REST: &str = "feeds-resting";
+
 pub struct Yt {
     agent: ureq::Agent,
     any_ip: ureq::Agent,
@@ -151,6 +155,10 @@ pub struct Yt {
     web: String,
     suggest: String,
     images: String,
+    pub analytics: String,
+    pub reporting: String,
+    pub oauth: String,
+    pub token: Mutex<Option<(String, i64)>>,
 }
 
 fn agent(ip: ureq::config::IpFamily) -> ureq::Agent {
@@ -280,6 +288,10 @@ pub fn parse_feed(xml: &str) -> Value {
     Value::Array(rows.collect())
 }
 
+fn feed_videos(channel: &str, rows: &Value) -> Vec<Video> {
+    rows.as_array().map(|a| a.iter().map(|r| feed_video(channel, r)).collect()).unwrap_or_default()
+}
+
 fn feed_video(channel: &str, r: &Value) -> Video {
     Video {
         id: text(&r[0]),
@@ -337,28 +349,56 @@ impl Yt {
             web: at("https://www.youtube.com", ""),
             suggest: at("https://suggestqueries.google.com", ""),
             images: at("https://i.ytimg.com", ""),
+            analytics: at("https://youtubeanalytics.googleapis.com/v2", "/analytics"),
+            reporting: at("https://youtubereporting.googleapis.com/v1", "/reporting"),
+            oauth: at("https://oauth2.googleapis.com", "/oauth"),
+            token: Mutex::new(None),
         }
     }
 
+    /// Sends a form or JSON body. Not retried, because a second try could do the thing twice.
+    pub fn post(&self, url: &str, body: &str, kind: &str, bearer: Option<&str>) -> Res<(u16, Value)> {
+        let mut req = self.agent.post(url).header("Content-Type", kind);
+        if let Some(t) = bearer {
+            req = req.header("Authorization", format!("Bearer {t}"));
+        }
+        let mut r = req.send(body).map_err(|e| format!("Could not reach Google: {e}"))?;
+        let v = r.body_mut().read_to_vec().map_err(|e| e.to_string())?;
+        Ok((r.status().as_u16(), serde_json::from_slice(&v).unwrap_or_default()))
+    }
+
+    /// Downloads something as the signed in channel owner.
+    pub fn get_as_owner(&self, url: &str, bearer: &str) -> Res<(u16, Vec<u8>)> {
+        self.request(url, Some(("Authorization", &format!("Bearer {bearer}"))), 3)
+    }
+
+    pub fn download(&self, url: &str) -> Res<(u16, Vec<u8>)> {
+        self.request(url, None, 3)
+    }
+
     fn get(&self, url: &str, key: Option<&str>) -> Res<(u16, Vec<u8>)> {
+        // In a header, so the key never ends up in a URL, a log or an error message.
+        self.request(url, key.map(|k| ("X-Goog-Api-Key", k)), 3)
+    }
+
+    fn request(&self, url: &str, header: Option<(&str, &str)>, tries: u64) -> Res<(u16, Vec<u8>)> {
         let mut last = String::new();
-        for attempt in 0..3 {
+        for attempt in 0..tries {
             if attempt > 0 {
                 std::thread::sleep(Duration::from_millis(300 * attempt));
             }
             let mut req = if attempt == 1 { &self.any_ip } else { &self.agent }.get(url);
-            if let Some(k) = key {
-                // In a header, so the key never ends up in a URL, a log or an error message.
-                req = req.header("X-Goog-Api-Key", k);
+            if let Some((k, v)) = header {
+                req = req.header(k, v);
             }
             match req.call() {
                 Ok(mut r) => {
                     let status = r.status().as_u16();
-                    if status >= 500 {
+                    if status >= 500 && attempt + 1 < tries {
                         last = format!("YouTube answered with error {status}");
                         continue;
                     }
-                    return match r.body_mut().read_to_vec() {
+                    return match r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec() {
                         Ok(b) => Ok((status, b)),
                         Err(e) => Err(format!("Could not read YouTube's answer: {e}")),
                     };
@@ -436,27 +476,63 @@ impl Yt {
         Ok(v.as_array().map(|a| a.iter().map(text).collect()).unwrap_or_default())
     }
 
-    /// The newest or most popular 15 videos of one format. Free: no key and no quota.
+    /// The newest or most popular 15 videos of one format. The feed is free, with no key and no quota.
+    /// When YouTube says it is asked too often, it gets a break and the API answers instead (2 lookups).
     pub fn feed(&self, channel: &str, kind: Kind, popular: bool, ttl: i64) -> Res<Vec<Video>> {
         let list = kind.playlist(channel, popular);
         let id = format!("feed:{list}");
-        let rows = match self.store.cached(&id, ttl) {
-            Some(v) => v,
-            None => {
-                let url = format!("{}/feeds/videos.xml?playlist_id={list}", self.web);
-                let (status, body) = self.get(&url, None)?;
-                let rows = match status {
-                    200 => parse_feed(&String::from_utf8_lossy(&body)),
-                    404 => json!([]),
-                    _ => return Err(format!("YouTube's channel feed answered with error {status}")),
-                };
-                self.store.put(&id, &rows);
-                rows
-            }
+        if let Some(rows) = self.store.cached(&id, ttl) {
+            return Ok(feed_videos(channel, &rows));
+        }
+        let rows = match self.read_feed(&list)? {
+            Some(rows) => rows,
+            None => self.playlist(&list, kind)?,
         };
-        let videos: Vec<Video> =
-            rows.as_array().map(|a| a.iter().map(|r| feed_video(channel, r)).collect()).unwrap_or_default();
-        Ok(videos)
+        self.store.put(&id, &rows);
+        Ok(feed_videos(channel, &rows))
+    }
+
+    /// None when the feeds are resting and there is a key to use instead.
+    fn read_feed(&self, list: &str) -> Res<Option<Value>> {
+        if self.store.cached(FEED_REST, 10 * 60).is_none() {
+            let url = format!("{}/feeds/videos.xml?playlist_id={list}", self.web);
+            match self.request(&url, None, 1) {
+                Ok((200, body)) => return Ok(Some(parse_feed(&String::from_utf8_lossy(&body)))),
+                Ok((404, _)) => return Ok(Some(json!([]))),
+                // A single failed connection says nothing about the next one.
+                Err(_) if self.key.is_some() => return Ok(None),
+                Err(e) => return Err(e),
+                Ok(_) => self.store.put(FEED_REST, &json!(1)),
+            }
+        }
+        if self.key.is_some() {
+            return Ok(None);
+        }
+        Err("YouTube is limiting its free channel feeds on this connection right now. Try again in 10 minutes, or add a free API key with `tubesonar setup` to keep going.".into())
+    }
+
+    fn playlist(&self, list: &str, kind: Kind) -> Res<Value> {
+        let params = [("part", "contentDetails"), ("playlistId", list), ("maxResults", "15")];
+        let v = match self.api("playlistItems", &params, HOUR) {
+            Err(e) if e == "not found" => return Ok(json!([])),
+            r => r?,
+        };
+        let ids: Vec<String> = v["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|i| text(&i["contentDetails"]["videoId"]))
+            .collect();
+        let short = |v: &Video| match kind {
+            Kind::Short => true,
+            Kind::All => v.short,
+            _ => false,
+        };
+        Ok(self
+            .videos(&ids)?
+            .iter()
+            .map(|v| json!([v.id, v.title, v.published, v.views, v.likes, short(v), v.channel]))
+            .collect())
     }
 
     pub fn remember(&self, videos: &[Video]) {
@@ -624,28 +700,46 @@ impl Yt {
             // Rounded to the day, so the same question hits the cache.
             format_time((now() - d * DAY).div_euclid(DAY) * DAY)
         });
-        let r = self.api(
-            "search",
-            &[
-                ("part", "id"),
-                ("type", "video"),
-                ("maxResults", "50"),
-                ("q", &s.q),
-                ("order", s.order),
-                ("publishedAfter", after.as_deref().unwrap_or("")),
-                ("videoDuration", if s.kind == Some(Kind::Short) { "short" } else { "" }),
-                ("eventType", if s.kind == Some(Kind::Live) { "live" } else { "" }),
-                ("regionCode", s.region.as_deref().unwrap_or("")),
-                ("relevanceLanguage", s.language.as_deref().unwrap_or("")),
-                ("channelId", s.channel.as_deref().unwrap_or("")),
-            ],
-            DAY,
-        );
-        let v = match r {
+        let ask = |duration: &str| {
+            self.api(
+                "search",
+                &[
+                    ("part", "id"),
+                    ("type", "video"),
+                    ("maxResults", "50"),
+                    ("q", &s.q),
+                    ("order", s.order),
+                    ("publishedAfter", after.as_deref().unwrap_or("")),
+                    ("videoDuration", duration),
+                    ("eventType", if s.kind == Some(Kind::Live) { "live" } else { "" }),
+                    ("regionCode", s.region.as_deref().unwrap_or("")),
+                    ("relevanceLanguage", s.language.as_deref().unwrap_or("")),
+                    ("channelId", s.channel.as_deref().unwrap_or("")),
+                ],
+                DAY,
+            )
+        };
+        let v = match ask(if s.kind == Some(Kind::Short) { "short" } else { "" }) {
             Ok(v) => v,
             Err(e) if e == NO_KEY || e.starts_with("quota") => return self.search_library(s, &e),
             Err(e) => return Err(e),
         };
+        let mut videos = self.found(&v, s.kind)?;
+        // Some topics are nearly all Shorts, which leaves little when long videos were asked for.
+        if s.kind == Some(Kind::Long)
+            && videos.len() < 15
+            && v["items"].as_array().is_some_and(|i| i.len() > 40)
+        {
+            if let Ok(more) = ask("medium").and_then(|v| self.found(&v, s.kind)) {
+                videos.extend(more);
+                let mut seen = std::collections::HashSet::new();
+                videos.retain(|v| seen.insert(v.id.clone()));
+            }
+        }
+        Ok(Found { videos, note: None })
+    }
+
+    fn found(&self, v: &Value, kind: Option<Kind>) -> Res<Vec<Video>> {
         let ids: Vec<String> = v["items"]
             .as_array()
             .into_iter()
@@ -656,8 +750,8 @@ impl Yt {
         // videos.list does not promise the order of the search.
         let mut videos: Vec<Video> =
             ids.iter().filter_map(|id| found.iter().find(|v| v.id == *id).cloned()).collect();
-        videos.retain(|v| !v.upcoming && fits(v, s.kind));
-        Ok(Found { videos, note: None })
+        videos.retain(|v| !v.upcoming && fits(v, kind));
+        Ok(videos)
     }
 
     fn search_library(&self, s: &Search, why: &str) -> Res<Found> {

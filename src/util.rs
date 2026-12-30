@@ -177,6 +177,23 @@ pub fn encode(s: &str) -> String {
         .collect()
 }
 
+pub fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten();
+        if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(if b[i] == b'+' { b' ' } else { b[i] });
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub fn unescape_xml(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -299,6 +316,7 @@ mod tests {
         assert_eq!(clip("日本語のタイトル", 5), "日本語..");
         assert_eq!(unescape_xml("Tom &amp; J&#39;s &bad &lt;3"), "Tom & J's &bad <3");
         assert_eq!(encode("a b&c"), "a%20b%26c");
+        assert_eq!(decode("4%2F0A+b%zz"), "4/0A b%zz");
         assert_eq!(base64(b"M"), "TQ==");
         assert_eq!(base64(b"Man!"), "TWFuIQ==");
     }

@@ -33,7 +33,7 @@ pub fn key() -> Result<(), String> {
     let mut yt = Yt::new(store);
     yt.key = Some(key.clone());
     yt.check_key().map_err(|e| format!("YouTube did not accept that key: {e}"))?;
-    yt.store.save_key(&key).map_err(|e| format!("Could not save the key: {e}"))?;
+    yt.store.save_secret("key", &key).map_err(|e| format!("Could not save the key: {e}"))?;
     println!("Key works and is saved on this computer only.");
     Ok(())
 }

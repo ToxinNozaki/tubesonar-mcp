@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TubeSonar: free YouTube research app and MCP server</title>
+<meta name="description" content="Find outlier videos, keywords, competitors and what viewers ask for. Free and open source, in your browser or inside Claude. A vidIQ alternative with no account and no credits.">
+<link rel="canonical" href="https://toxinnozaki.github.io/tubesonar-mcp/">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TubeSonar: free YouTube research">
+<meta property="og:description" content="Outliers, keywords, competitors and channel checks. In your browser or inside Claude. No account, no credits.">
+<meta property="og:url" content="https://toxinnozaki.github.io/tubesonar-mcp/">
+<meta property="og:image" content="https://toxinnozaki.github.io/tubesonar-mcp/banner.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#17130c">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"TubeSonar","applicationCategory":"MultimediaApplication","operatingSystem":"Windows, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/ToxinNozaki/tubesonar-mcp/blob/main/LICENSE","url":"https://toxinnozaki.github.io/tubesonar-mcp/","codeRepository":"https://github.com/ToxinNozaki/tubesonar-mcp"}</script>
+<style>
+@font-face{font-family:Schibsted;src:url(font.woff2) format("woff2");font-weight:400 900;font-display:swap}
+:root{--bg:#17130c;--deep:#120f09;--field:#221c12;--line:#3a3120;--text:#fff6e3;--soft:#cfc3a7;--dim:#a3967a;--amber:#ffb01f;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 Schibsted,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--amber);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px;border-radius:3px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:26px;height:60px}
+header a{color:var(--soft);text-decoration:none;font-size:15px;white-space:nowrap}
+header a:hover{color:var(--text)}
+header .brand{display:flex;align-items:center;gap:9px;color:var(--text);font-weight:750;font-size:18px;margin-right:auto}
+h1{font-size:clamp(38px,6.4vw,74px);line-height:1.02;letter-spacing:-.035em;font-weight:800;margin:0 0 22px;max-width:15ch;text-wrap:balance}
+h2{font-size:clamp(28px,3.8vw,42px);line-height:1.1;letter-spacing:-.025em;font-weight:780;margin:0 0 14px;max-width:22ch;text-wrap:balance}
+h3{font-size:19px;line-height:1.35;font-weight:700;margin:0 0 4px}
+p{margin:0 0 16px;max-width:66ch}
+.lead{color:var(--soft);font-size:20px;line-height:1.5;max-width:54ch}
+section{padding:92px 0 0}
+.hero{padding-top:72px}
+.act{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin:28px 0 0}
+.go{background:var(--amber);color:#17130c;text-decoration:none;font-weight:750;padding:12px 22px;border-radius:8px}
+.go:hover{background:#ffc04d}
+figure{margin:0}
+.chart{margin-top:52px}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font:600 15px Schibsted,system-ui,sans-serif;fill:var(--soft)}
+.chart .big{font-size:34px;font-weight:800;fill:var(--amber);letter-spacing:-.02em}
+figcaption{color:var(--dim);font-size:15px;margin-top:14px;max-width:70ch}
+.ring{fill:none;stroke:var(--amber);stroke-width:2;opacity:.28}
+@media(prefers-reduced-motion:no-preference){.ring{transform-box:fill-box;transform-origin:center;animation:ping 3.6s ease-out infinite}.ring.b{animation-delay:1.2s}.ring.c{animation-delay:2.4s}@keyframes ping{0%{transform:scale(.25);opacity:.8}70%,100%{transform:scale(1.25);opacity:0}}}
+.ask{display:grid;grid-template-columns:230px minmax(0,1fr);border-top:1px solid var(--line);padding:30px 0 14px;margin-top:22px}
+.ask+.ask{margin-top:0}
+.ask>h3{color:var(--amber);font-size:19px}
+.ask dl{display:grid;grid-template-columns:1fr 1fr;gap:22px 40px;margin:0}
+dt{font-weight:700;line-height:1.35}
+dd{margin:3px 0 0;color:var(--soft);font-size:16px;line-height:1.5}
+.shot{margin-top:38px;border:1px solid var(--line);border-radius:12px;width:100%;height:auto;display:block}
+ol.steps{list-style:none;counter-reset:s;padding:0;margin:34px 0 0}
+ol.steps>li{counter-increment:s;display:grid;grid-template-columns:64px minmax(0,1fr);padding:28px 0;border-top:1px solid var(--line)}
+ol.steps>li::before{content:counter(s);font-size:34px;font-weight:800;line-height:1;color:var(--amber)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.tabs button{font:inherit;font-size:15px;color:var(--soft);background:none;border:1px solid var(--line);border-radius:7px;padding:6px 14px;cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--text);background:var(--field);border-color:var(--dim)}
+.cmd{display:flex;background:var(--deep);border:1px solid var(--line);border-radius:9px;margin:0 0 12px}
+.cmd code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;padding:14px 16px;font:14.5px/1.5 ui-monospace,"Cascadia Code",Consolas,monospace}
+.cmd button{font:inherit;font-size:15px;font-weight:650;color:var(--amber);background:none;border:0;border-left:1px solid var(--line);padding:0 18px;cursor:pointer}
+.small{color:var(--soft);font-size:16px}
+ul,.sub{color:var(--soft);padding-left:20px;margin:0 0 16px;max-width:66ch}
+li{margin:5px 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:40px 64px;align-items:start}
+.result{border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;margin:6px 0 0}
+.result>*{padding:12px 0;border-bottom:1px solid var(--line);margin:0}
+.result dd{color:var(--text);font-weight:750;font-size:17px;text-align:right}
+.result dt{font-weight:450;padding-right:20px;color:var(--soft)}
+.scroll{overflow-x:auto;margin-top:26px}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{text-align:left;padding:13px 24px 13px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+thead th{font-size:18px}
+tbody th{font-weight:450;color:var(--soft);width:32%}
+details{border-bottom:1px solid var(--line);max-width:820px}
+details:first-of-type{border-top:1px solid var(--line);margin-top:26px}
+summary{cursor:pointer;padding:17px 0;font-weight:700;font-size:18px;list-style-position:outside;margin-left:20px}
+details p{margin-left:20px;color:var(--soft)}
+footer{margin-top:104px;border-top:1px solid var(--line);padding:30px 0 60px;color:var(--dim);font-size:15px}
+footer p{max-width:90ch}
+@media(max-width:820px){header nav{display:none}.ask{grid-template-columns:1fr;gap:12px}.two{grid-template-columns:1fr}section{padding-top:68px}.hero{padding-top:44px}}
+@media(max-width:560px){.ask dl{grid-template-columns:1fr}ol.steps>li{grid-template-columns:44px minmax(0,1fr)}
+table{min-width:0}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;border-bottom:1px solid var(--line);padding:14px 0}th,td{border:0;padding:0}tbody th{grid-column:1/-1;width:auto;margin-bottom:4px}td::before{display:block;color:var(--dim);font-size:14px;content:"vidIQ"}td:nth-of-type(1)::before{content:"TubeSonar"}}
+header nav{display:flex;gap:24px}
+@media(max-width:820px){header nav{display:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="#top"><img src="logo.svg" width="28" height="28" alt="">TubeSonar</a>
+  <nav aria-label="Page"><a href="#answers">What it answers</a><a href="#install">Install</a><a href="#compare">Compared to vidIQ</a><a href="#questions">Questions</a></nav>
+  <a href="https://github.com/ToxinNozaki/tubesonar-mcp">GitHub</a>
+</div></header>
+
+<main id="top">
+<section class="hero"><div class="wrap">
+  <h1>Find the videos that beat their own channel</h1>
+  <p class="lead">TubeSonar is free YouTube research: outliers, keywords, competitors and channel checks. Use it in your browser, or ask Claude and let it do the digging.</p>
+  <div class="act"><a class="go" href="#install">Install TubeSonar</a><span class="small">Free and open source. No account, no credits.</span></div>
+  <figure class="chart">
+    <svg id="chart" viewBox="0 0 1072 330" role="img" aria-label="Bar chart of a channel's last 15 uploads. Fourteen sit near 40 thousand views and one reaches 382 thousand, 9 times the usual."><g id="bars"></g></svg>
+    <figcaption>An example channel's last 15 uploads. Most get around 40K views. One got 382K, so that idea is worth a closer look. TubeSonar finds these across a whole topic, whatever the size of the channel.</figcaption>
+  </figure>
+</div></section>
+
+<section id="answers"><div class="wrap">
+  <h2>What it answers</h2>
+  <p class="lead">Pick a screen in the app, or ask your assistant in your own words.</p>
+  <div class="ask"><h3>Finding ideas</h3><dl>
+    <div><dt>What is working in my niche right now?</dt><dd>Videos far above their channel's usual views, with a filter for small channels.</dd></div>
+    <div><dt>Can a small channel still win here?</dt><dd>A niche report with typical views, the best length, and channels under 10K subs that broke through.</dd></div>
+    <div><dt>What do people type into search?</dt><dd>Keyword ideas from YouTube's own suggestions, with an estimate of demand and competition.</dd></div>
+    <div><dt>What do viewers wish someone would make?</dt><dd>Comments from the top videos, narrowed to questions, requests or complaints.</dd></div>
+  </dl></div>
+  <div class="ask"><h3>Studying channels</h3><dl>
+    <div><dt>How is this channel really doing?</dt><dd>The last 30 days against the 30 before, best and worst videos, and what to fix.</dd></div>
+    <div><dt>Who am I up against?</dt><dd>Channels making the same kind of videos, closest first.</dd></div>
+    <div><dt>Who sponsors them?</dt><dd>Brands in recent descriptions and paid promotion labels.</dd></div>
+    <div><dt>Did they change a title or thumbnail?</dt><dd>Put a channel on your watchlist and see every change, new upload and jump in growth.</dd></div>
+  </dl></div>
+  <div class="ask"><h3>Your own videos</h3><dl>
+    <div><dt>How many views should my next one get?</dt><dd>A range for the first week. Every guess is checked later, and the hit rate is shown to you.</dd></div>
+    <div><dt>Why did this one flop?</dt><dd>Sign in to your channel, read only, and see whether to fix the title and thumbnail or the opening. This part is in beta.</dd></div>
+  </dl></div>
+  <img class="shot" src="app.webp" width="2560" height="1600" loading="lazy" alt="The TubeSonar app showing keyword ideas for sourdough bread, with a score, demand, competition and forty suggestions.">
+</div></section>
+
+<section id="install"><div class="wrap">
+  <h2>Install it in three steps</h2>
+  <ol class="steps">
+    <li><div><h3>Get TubeSonar</h3>
+      <div class="tabs" role="tablist" aria-label="Your system"><button role="tab" aria-selected="true" data-os="win">Windows</button><button role="tab" aria-selected="false" data-os="linux">Linux</button><button role="tab" aria-selected="false" data-os="mac">Mac</button></div>
+      <p class="small" id="how"></p>
+      <div class="cmd"><code id="cmd"></code><button type="button" data-copy="cmd">Copy</button></div>
+      <p class="small">It is one small file. If you have Claude Desktop, Claude Code or Cursor, it connects them for you. Restart them afterwards.</p></div></li>
+    <li><div><h3>Add a free Google key</h3>
+      <p class="small">Keyword ideas and the channels you name work without one. A key adds search across all of YouTube. It takes about two minutes and needs no card.</p>
+      <ul>
+        <li><a href="https://console.cloud.google.com/projectcreate">Create a project</a> in Google Cloud.</li>
+        <li><a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Turn on YouTube Data API v3</a> for it.</li>
+        <li>Under <a href="https://console.cloud.google.com/apis/credentials">Credentials</a>, choose Create credentials, then API key.</li>
+        <li>Run this and paste the key:</li>
+      </ul>
+      <div class="cmd"><code id="key">tubesonar key</code><button type="button" data-copy="key">Copy</button></div></div></li>
+    <li><div><h3>Use it</h3>
+      <p class="small">Open the app in your browser:</p>
+      <div class="cmd"><code id="app">tubesonar app</code><button type="button" data-copy="app">Copy</button></div>
+      <p class="small">Or ask Claude: "Find outlier videos about retro gaming from channels under 100K subs, and tell me what the winners share."</p></div></li>
+  </ol>
+</div></section>
+
+<section><div class="wrap two">
+  <div><h2>No title score, on purpose</h2>
+    <p>We built one, then tested it on 1,688 real videos. It had no connection with how the videos did. Neither did length, numbers, capitals or brackets, once we checked them on channels they were not learned from.</p>
+    <p>So TubeSonar does not give your title a grade. It shows you which ideas are working and leaves the made up numbers out.</p></div>
+  <dl class="result" aria-label="Test results, where 0 is luck and 1 is perfect">
+    <dt>Title score, long videos</dt><dd>0.06</dd>
+    <dt>Title score, Shorts</dt><dd>-0.05</dd>
+    <dt>Title patterns, long videos</dt><dd>-0.02</dd>
+    <dt>Title patterns, Shorts</dt><dd>0.02</dd>
+    <dt>What luck gives</dt><dd>0</dd>
+    <dt>What a perfect score gives</dt><dd>1</dd>
+  </dl>
+</div></section>
+
+<section id="compare"><div class="wrap">
+  <h2>Compared to vidIQ</h2>
+  <p class="lead">vidIQ does more. TubeSonar does the research part for free and shows its work.</p>
+  <div class="scroll"><table>
+    <thead><tr><td></td><th scope="col">TubeSonar</th><th scope="col">vidIQ</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Price</th><td>Free, all of it</td><td>Free plan, Boost $19 a month, Max $49 a month</td></tr>
+      <tr><th scope="row">How much research</th><td>100 YouTube-wide searches a day, plus 10,000 lookups</td><td>150 AI credits a month on the free plan. Most research calls cost 5</td></tr>
+      <tr><th scope="row">Account</th><td>None. You use your own Google key</td><td>vidIQ account</td></tr>
+      <tr><th scope="row">Where your data goes</th><td>Stays on your computer</td><td>vidIQ's servers</td></tr>
+      <tr><th scope="row">Source code</th><td>Open, MIT license</td><td>Closed</td></tr>
+      <tr><th scope="row">Setup</th><td>One command and a key</td><td>Easier: sign in and go</td></tr>
+      <tr><th scope="row">History of videos and channels</th><td>Starts when you track them</td><td>Better: it already has history for videos you never tracked</td></tr>
+      <tr><th scope="row">TikTok and Instagram</th><td>No</td><td>Yes</td></tr>
+      <tr><th scope="row">Making thumbnails, clips and voiceovers</th><td>No</td><td>Yes</td></tr>
+    </tbody></table></div>
+  <p class="small" style="margin-top:16px">vidIQ prices and credits are from its <a href="https://vidiq.com/plans/">plans page</a> and <a href="https://support.vidiq.com/en/articles/15082430-vidiq-mcp">help center</a>, checked December 2026.</p>
+</div></section>
+
+<section id="questions"><div class="wrap">
+  <h2>Questions</h2>
+  <details><summary>Is it really unlimited?</summary><p>TubeSonar has no limits of its own. Google allows each free key 100 YouTube-wide searches and 10,000 other lookups a day. Answers are saved, so asking the same thing twice costs nothing, and when searches run out it keeps working from the videos it has already seen.</p></details>
+  <details><summary>Where do the numbers come from?</summary><p>Views, likes, comments and subs come from YouTube. The outlier multiple, keyword demand and competition, earnings and predictions are TubeSonar's own estimates. YouTube does not publish search volume, so nobody outside YouTube has the true number.</p></details>
+  <details><summary>Is my key safe?</summary><p>It stays on your computer and is only sent to Google. On Windows it is encrypted for your user account. On Linux it is a file only you can read.</p></details>
+  <details><summary>Can I use it without Claude?</summary><p>Yes. <code>tubesonar app</code> opens the whole thing in your browser, and every tool also runs in a terminal. It works with any assistant that supports MCP, such as Claude Desktop, Claude Code and Cursor.</p></details>
+  <details><summary>How do I see my own click rate and retention?</summary><p>Those are private to you, so they need a Google sign in that you set up yourself. The <a href="https://github.com/ToxinNozaki/tubesonar-mcp#your-own-channel">guide is on GitHub</a>. Access is read only, and this part is still in beta.</p></details>
+  <details><summary>How do I remove it?</summary><p>Delete the <code>.tubesonar</code> folder in your home folder and take TubeSonar out of your assistant's settings.</p></details>
+</div></section>
+</main>
+
+<footer><div class="wrap"><p><a href="https://github.com/ToxinNozaki/tubesonar-mcp">Source code</a>, <a href="https://github.com/ToxinNozaki/tubesonar-mcp/releases/latest">downloads</a> and <a href="https://github.com/ToxinNozaki/tubesonar-mcp/issues">bug reports</a> are on GitHub. MIT license.</p><p>TubeSonar is an independent project and is not affiliated with YouTube, Google, vidIQ or Anthropic.</p></div></footer>
+
+<script>
+const views=[41,28,44,17,52,39,33,382,46,61,24,40,57,31,36],g=document.getElementById('bars')
+const el=(n,a,t)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in a)e.setAttribute(k,a[k]);if(t)e.textContent=t;g.append(e);return e}
+let W=0
+function draw(){
+  const w=innerWidth<560?400:1072;if(w==W)return
+  W=w;g.replaceChildren();document.getElementById('chart').setAttribute('viewBox',`0 0 ${W} 330`)
+  const base=290,step=W/views.length,gap=W>500?12:6,high=v=>v*.62,mid=base-high(40),r=W>500?74:44
+  views.forEach((v,i)=>{const x=i*step+gap/2,h=high(v),top=v>99,mx=i*step+step/2
+    if(top)for(const c of'abc')el('circle',{class:'ring '+c,cx:mx,cy:base-h,r})
+    el('rect',{x,y:base-h,width:step-gap,height:h,rx:3,fill:top?'#ffb01f':'#4a3f2a'})
+    if(top){el('text',{class:'big',x:mx+r*1.35,y:base-h+4},'9x');el('text',{x:mx+r*1.35,y:base-h+28},'its usual views')}})
+  el('line',{x1:0,x2:W,y1:mid,y2:mid,stroke:'#fff6e3','stroke-width':1.5,'stroke-dasharray':'3 6',opacity:.7})
+  el('text',{x:0,y:mid-24},'Usual: 40K')
+  el('text',{x:0,y:base+28},'Oldest');el('text',{x:W,y:base+28,'text-anchor':'end'},'Newest')
+}
+draw();addEventListener('resize',draw)
+const OS={win:['Paste this into PowerShell:','irm https://raw.githubusercontent.com/ToxinNozaki/tubesonar-mcp/main/install.ps1 | iex'],linux:['Paste this into a terminal:','curl -fsSL https://raw.githubusercontent.com/ToxinNozaki/tubesonar-mcp/main/install.sh | sh'],mac:['There is no ready made Mac download yet. With Rust installed, this builds it:','cargo install --git https://github.com/ToxinNozaki/tubesonar-mcp && tubesonar setup']}
+const tabs=document.querySelectorAll('.tabs button')
+function pick(os){for(const t of tabs)t.setAttribute('aria-selected',t.dataset.os==os);document.getElementById('how').textContent=OS[os][0];document.getElementById('cmd').textContent=OS[os][1]}
+for(const t of tabs)t.onclick=()=>pick(t.dataset.os)
+const ua=navigator.userAgent;pick(/Mac OS/.test(ua)&&!/iPhone|iPad/.test(ua)?'mac':/Linux/.test(ua)&&!/Android/.test(ua)?'linux':'win')
+for(const b of document.querySelectorAll('[data-copy]'))b.onclick=async()=>{try{await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);b.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents(document.getElementById(b.dataset.copy));getSelection().removeAllRanges();getSelection().addRange(r);b.textContent='Selected'}setTimeout(()=>b.textContent='Copy',1600)}
+</script>
+</body>
+</html>

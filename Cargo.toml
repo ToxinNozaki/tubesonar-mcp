@@ -1,6 +1,6 @@
 [package]
 name = "tubesonar"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 description = "Free, local YouTube research MCP server: keywords, outliers, competitors, channel audits. One small Rust binary."
@@ -12,6 +12,8 @@ categories = ["command-line-utilities"]
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
+getrandom = "0.3"
+sha2 = { version = "0.10", default-features = false }
 
 # Windows and macOS use the TLS that ships with the system, which keeps the binary small.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

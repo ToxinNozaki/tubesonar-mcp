@@ -56,6 +56,59 @@ fn param(url: &str, name: &str) -> String {
     url.split(['?', '&']).find_map(|p| p.strip_prefix(&format!("{name}="))).unwrap_or("").replace("%2C", ",")
 }
 
+/// The owner side: tokens, analytics reports and the daily thumbnail files.
+fn owner_answer(url: &str, method: &str, body: &str, bearer: Option<&str>) -> (u16, String) {
+    let ok = |v: Value| (200, v.to_string());
+    if url == "/oauth/token" {
+        return if body.contains("refresh_token=good") {
+            ok(json!({"access_token": "tok", "expires_in": 3600}))
+        } else {
+            (400, json!({"error": "invalid_grant"}).to_string())
+        };
+    }
+    if bearer != Some("Bearer tok") {
+        return (401, json!({"error": {"message": "no login"}}).to_string());
+    }
+    if url.starts_with("/reporting/file") {
+        return (200, "date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n20261220,UC1,vid00000001,1000,0.10\n20261220,UC1,vid00000002,1000,0.02\n20261220,UC1,vid00000003,1000,0.05\n".into());
+    }
+    if url.starts_with("/reporting/jobs/job1/reports") {
+        return ok(
+            json!({"reports": [{"id": "1", "startTime": "2026-12-20T08:00:00Z", "createTime": "2026-12-21T08:00:00Z", "downloadUrl": "BASE/reporting/file1"}]}),
+        );
+    }
+    if url.starts_with("/reporting/jobs") {
+        return if method == "POST" {
+            assert!(body.contains("channel_reach_basic_a1"));
+            ok(json!({"id": "job1", "reportTypeId": "channel_reach_basic_a1"}))
+        } else {
+            ok(json!({}))
+        };
+    }
+    assert!(url.contains("ids=channel%3D%3DMINE"));
+    ok(match param(url, "dimensions").as_str() {
+        "" => json!({"rows": [[5000, 9000, 108, 41.5, 60, 4]]}),
+        "creatorContentType" => {
+            json!({"rows": [["VIDEO_ON_DEMAND", 4000, 8500, 40.0], ["SHORTS", 1000, 500, 75.0]]})
+        }
+        "subscribedStatus" => json!({"rows": [["UNSUBSCRIBED", 4500, 8000, 39.0]]}),
+        "video" => json!({"rows": [
+            ["vid00000001", 3000, 5000, 300, 60.0, 30, 1], ["vid00000002", 1500, 3000, 200, 50.0, 3, 1], ["vid00000003", 500, 1000, 100, 20.0, 1, 0]
+        ]}),
+        "elapsedVideoTimeRatio" => {
+            json!({"rows": (1..=100).map(|i| json!([f64::from(i) / 100.0, if i < 50 { 0.8 } else { 0.4 }, 0.7])).collect::<Vec<_>>()})
+        }
+        "insightTrafficSourceType" => {
+            json!({"rows": [["YT_SEARCH", 3000, 100, 95], ["RELATED_VIDEO", 1000, 100, 120]]})
+        }
+        "insightTrafficSourceDetail" if url.contains("YT_SEARCH") => {
+            json!({"rows": [["cop chase 2026", 800]]})
+        }
+        "insightTrafficSourceDetail" => json!({"rows": [["vid00000007", 300]]}),
+        d => panic!("unexpected report {d}"),
+    })
+}
+
 fn answer(url: &str, key: Option<&str>) -> (u16, String) {
     let ids = || param(url, "id").split(',').map(str::to_string).collect::<Vec<_>>();
     if url.starts_with("/api/") && key != Some(KEY) {
@@ -150,13 +203,16 @@ fn fake(name: &str) -> Fake {
     let url = format!("http://{}", l.local_addr().unwrap());
     let hits = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&hits);
+    let base = url.clone();
+    let refuse = name == "resting";
     std::thread::spawn(move || {
         for s in l.incoming() {
             let mut s = s.unwrap();
             let log = Arc::clone(&log);
+            let base = base.clone();
             std::thread::spawn(move || {
                 let mut r = BufReader::new(s.try_clone().unwrap());
-                let (mut first, mut key) = (String::new(), None);
+                let (mut first, mut key, mut bearer, mut length) = (String::new(), None, None, 0);
                 r.read_line(&mut first).unwrap();
                 loop {
                     let mut h = String::new();
@@ -166,11 +222,28 @@ fn fake(name: &str) -> Fake {
                     if let Some(v) = h.to_lowercase().strip_prefix("x-goog-api-key:") {
                         key = Some(v.trim().to_string());
                     }
+                    if let Some(v) = h.strip_prefix("authorization:").or(h.strip_prefix("Authorization:")) {
+                        bearer = Some(v.trim().to_string());
+                    }
+                    if let Some(v) = h.to_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
                 }
                 let Some(path) = first.split(' ').nth(1) else { return };
                 assert!(!path.contains(KEY), "the key must never be in a URL");
                 log.lock().unwrap().push(path.to_string());
-                let (code, body) = answer(path, key.as_deref());
+                let mut sent = vec![0; length];
+                r.read_exact(&mut sent).unwrap();
+                let owner = ["/oauth", "/analytics", "/reporting"].iter().any(|p| path.starts_with(p));
+                let (code, body) = if refuse && path.starts_with("/feeds/") {
+                    (503, String::new())
+                } else if owner {
+                    let method = first.split(' ').next().unwrap();
+                    owner_answer(path, method, &String::from_utf8_lossy(&sent), bearer.as_deref())
+                } else {
+                    answer(path, key.as_deref())
+                };
+                let body = body.replace("BASE", &base);
                 let _ = write!(
                     s,
                     "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -185,14 +258,17 @@ fn fake(name: &str) -> Fake {
 }
 
 impl Fake {
-    fn ask(&self, key: Option<&str>, calls: &[(&str, Value)]) -> Vec<(bool, String)> {
+    fn command(&self, key: Option<&str>, what: &str) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_tubesonar"));
-        c.arg("serve").env("TUBESONAR_TEST_URL", &self.url).env("TUBESONAR_HOME", &self.home);
+        c.arg(what).env("TUBESONAR_TEST_URL", &self.url).env("TUBESONAR_HOME", &self.home);
         c.env_remove("YOUTUBE_API_KEY").env("NO_PROXY", "127.0.0.1").env("no_proxy", "127.0.0.1");
         if let Some(k) = key {
             c.env("YOUTUBE_API_KEY", k);
         }
-        let mut p = c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        c
+    }
+    fn ask(&self, key: Option<&str>, calls: &[(&str, Value)]) -> Vec<(bool, String)> {
+        let mut p = self.command(key, "serve").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut stdin = p.stdin.take().unwrap();
         let mut out = BufReader::new(p.stdout.take().unwrap());
         let answers = calls.iter().map(|(name, args)| {
@@ -362,4 +438,129 @@ fn notices_changes_between_checks() {
     );
     assert!(s.contains("4.2K v/h since last check, 1K v/h before"), "{s}");
     assert!(s.contains("+1K subs") && s.contains("new: Feed"), "{s}");
+}
+
+#[test]
+fn niche_and_predictions() {
+    let f = fake("niche");
+    let r = f.ask(
+        Some(KEY),
+        &[
+            ("niche", json!({"topic": "police bodycam"})),
+            ("predict", json!({"channel": chan(1), "videos": ["vid00000001"]})),
+            ("outliers", json!({"topic": "police bodycam", "free": true})),
+        ],
+    );
+    assert!(r[0].0 && r[0].1.contains("biggest hits") && r[0].1.contains("title style:"), "{}", r[0].1);
+    assert!(
+        r[1].0
+            && r[1].1.contains("next long video")
+            && r[1].1.contains("too old")
+            && r[1].1.contains("nothing graded yet")
+    );
+    assert!(r[2].0 && r[2].1.contains("no search used"));
+}
+
+#[test]
+fn grades_its_own_predictions() {
+    let f = fake("grade");
+    std::fs::create_dir_all(&f.home).unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let p = |id: &str, due: i64, low: i64, high: i64| json!({"id": id, "title": id, "made": 1, "due": due, "low": low, "mid": low, "high": high});
+    let list = json!([
+        p("vid00000002", now - 60, 9000, 12000),
+        p("vid00000003", now - 60, 50, 60),
+        p("vid00000004", now + 9999, 1, 2),
+        p("vid00000005", now - 900_000, 1, 2)
+    ]);
+    std::fs::write(f.home.join("predictions.json"), list.to_string()).unwrap();
+    let r = f.ask(Some(KEY), &[("predict", json!({})), ("predict", json!({}))]);
+    assert!(r[0].1.contains("got 10K. Right") && r[0].1.contains("got 10K. Wrong"), "{}", r[0].1);
+    assert!(r[1].1.contains("1 of 2 inside the range, 1 waiting") && !r[1].1.contains("got"), "{}", r[1].1);
+}
+
+#[test]
+fn own_channel() {
+    let f = fake("owner");
+    let list = |f: &Fake| {
+        let mut p =
+            f.command(Some(KEY), "serve").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        writeln!(p.stdin.take().unwrap(), r#"{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}"#).unwrap();
+        String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap()
+    };
+    assert!(!list(&f).contains("my_channel"), "private tools stay hidden until sign in");
+    std::fs::create_dir_all(&f.home).unwrap();
+    let login = |t: &str| {
+        std::fs::write(f.home.join("login"), json!({"id": "i", "secret": "s", "refresh": t}).to_string())
+            .unwrap()
+    };
+    login("good");
+    assert!(list(&f).contains("my_channel"));
+    let r = f.ask(
+        Some(KEY),
+        &[
+            ("my_channel", json!({})),
+            ("my_retention", json!({"video": "vid00000001"})),
+            ("my_traffic", json!({})),
+        ],
+    );
+    let has = |i: usize, part: &str| assert!(r[i].1.contains(part), "answer {i} lacks '{part}':\n{}", r[i].1);
+    has(0, "views | 5K | 5K | +0%");
+    has(0, "watch hours | 150");
+    has(0, "3K | 60% | 10.0% | 10.0 | winner, make more like it");
+    has(0, "1.5K | 50% | 2.0% | 2.0 | good video, weak title or thumbnail");
+    has(0, "people click but leave, fix the opening");
+    has(1, "better than most");
+    has(1, "5:54 | -40 points");
+    has(2, "YouTube search | 75%");
+    has(2, "cop chase 2026 | 800");
+    has(2, "Police bodycam arrest 7 | 300");
+    login("expired");
+    std::fs::remove_dir_all(f.home.join("cache")).unwrap();
+    let r = f.ask(Some(KEY), &[("my_channel", json!({}))]);
+    assert!(!r[0].0 && r[0].1.contains("tubesonar login"));
+}
+
+#[test]
+fn app_only_answers_its_own_page() {
+    let f = fake("app");
+    let mut c = f.command(Some(KEY), "app");
+    let mut p = c.arg("--no-open").stdout(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(p.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let addr = line.split("http://").nth(1).unwrap().trim().trim_end_matches('/').to_string();
+    let send = |request: String| {
+        let mut s = std::net::TcpStream::connect(&addr).unwrap();
+        s.write_all(request.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    };
+    let page = send(format!("GET / HTTP/1.1\r\nHost: {addr}\r\n\r\n"));
+    assert!(page.contains("<title>TubeSonar") && !page.contains("{{token}}") && !page.contains(KEY));
+    let token = page.split("'X-Tubesonar':'").nth(1).unwrap().split('\'').next().unwrap().to_string();
+    let body = r#"{"tool":"video","args":{"videos":["vid00000001"]}}"#;
+    let post = |host: &str, token: &str| {
+        send(format!(
+            "POST /call HTTP/1.1\r\nHost: {host}\r\nX-Tubesonar: {token}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ))
+    };
+    assert!(post(&addr, &token).contains("90x channel"));
+    assert!(post(&addr, "guess").starts_with("HTTP/1.1 403"));
+    assert!(post("evil.example", &token).starts_with("HTTP/1.1 403"));
+    p.kill().unwrap();
+    p.wait().unwrap();
+}
+
+#[test]
+fn backs_off_when_feeds_are_refused() {
+    let f = fake("resting");
+    let many: Vec<String> = (2..5).map(chan).collect();
+    let r = f.ask(Some(KEY), &[("outliers", json!({"channels": [chan(1)], "min_x": 0.5}))]);
+    assert!(r[0].0 && r[0].1.contains("vid000000"), "the API answers instead: {}", r[0].1);
+    assert_eq!(f.count("/feeds/"), 1, "one refusal is enough");
+    let r = f.ask(None, &[("outliers", json!({"channels": many}))]);
+    assert!(!r[0].0 && r[0].1.contains("10 minutes"));
+    assert_eq!(f.count("/feeds/"), 1, "still resting");
 }
