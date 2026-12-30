@@ -19,7 +19,7 @@ TubeSonar is a small [MCP](https://modelcontextprotocol.io) server for keyword i
 
 ### Claude Desktop: one click
 
-1. Download [**tubesonar.mcpb**](https://github.com/ToxinNozaki/tubesonar-mcp/releases/latest/download/tubesonar.mcpb) (Windows and macOS).
+1. Download [**tubesonar.mcpb**](https://github.com/ToxinNozaki/tubesonar-mcp/releases/latest/download/tubesonar.mcpb) (Windows for now).
 2. Double click it, or drag it into Claude Desktop under **Settings > Extensions**.
 3. Click **Install**. The API key field is optional.
 
@@ -33,7 +33,7 @@ This also sets up Claude Desktop, Claude Code and Cursor if you have them.
 irm https://raw.githubusercontent.com/ToxinNozaki/tubesonar-mcp/main/install.ps1 | iex
 ```
 
-**macOS and Linux**
+**Linux** (and macOS once its download is on the [releases page](https://github.com/ToxinNozaki/tubesonar-mcp/releases/latest), until then use Cargo below)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ToxinNozaki/tubesonar-mcp/main/install.sh | sh

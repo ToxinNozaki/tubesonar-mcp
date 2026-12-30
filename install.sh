@@ -19,7 +19,10 @@ mkdir -p "$dir"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 echo "Downloading TubeSonar..."
-curl -fsSL "$base/$file" -o "$tmp/$file"
+curl -fsSL "$base/$file" -o "$tmp/$file" || {
+  echo "No download for this system yet. Try: cargo install --git https://github.com/ToxinNozaki/tubesonar-mcp && tubesonar setup"
+  exit 1
+}
 curl -fsSL "$base/SHA256SUMS" -o "$tmp/sums"
 cd "$tmp"
 grep " $file\$" sums > one || { echo "No checksum found. Nothing was installed." && exit 1; }
