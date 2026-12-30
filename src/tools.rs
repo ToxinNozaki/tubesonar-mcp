@@ -893,42 +893,68 @@ fn read_captions(v: &Value) -> Vec<(i64, String)> {
     lines
 }
 
+const YT_DLP: &str = "Transcripts need yt-dlp. Install it with `winget install yt-dlp` (Windows), \
+`brew install yt-dlp` (macOS) or `pipx install yt-dlp`, then restart the app.";
+
+/// Runs yt-dlp for one caption language pattern and returns what went wrong, if anything.
+fn run_yt_dlp(id: &str, languages: &str, dir: &std::path::Path) -> Res<Option<String>> {
+    use std::process::Stdio;
+    let log = dir.join("log.txt");
+    let file = std::fs::File::create(&log).map_err(|e| e.to_string())?;
+    let mut child = Command::new("yt-dlp")
+        .args(["--ignore-config", "--no-playlist", "--skip-download", "--write-subs", "--write-auto-subs"])
+        .args(["--sub-format", "json3", "--no-warnings", "-q", "--socket-timeout", "15"])
+        .args(["--sub-langs", languages, "-o"])
+        .arg(dir.join("%(id)s"))
+        .arg("--")
+        .arg(format!("https://www.youtube.com/watch?v={id}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(file)
+        .spawn()
+        .map_err(|_| YT_DLP)?;
+    for _ in 0..450 {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            let last = text.lines().last().unwrap_or("unknown error");
+            return Ok((!status.success()).then(|| clip(last, 250)));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err("yt-dlp took longer than 90 seconds, so it was stopped. Try again in a bit.".into())
+}
+
 fn load_captions(id: &str, language: &str, dir: &std::path::Path) -> Res<Value> {
     if !language.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err("language must be a code like en or pt-BR".into());
     }
-    let out = Command::new("yt-dlp")
-        .args(["--ignore-config", "--no-playlist", "--skip-download", "--write-subs", "--write-auto-subs", "--sub-format", "json3", "--sub-langs"])
-        .arg(format!("{language},{language}-orig,{language}-.*"))
-        .args(["--no-warnings", "-q", "-o"])
-        .arg(dir.join("%(id)s"))
-        .arg("--")
-        .arg(format!("https://www.youtube.com/watch?v={id}"))
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|_| "Transcripts need yt-dlp. Install it with `winget install yt-dlp` (Windows), `brew install yt-dlp` (macOS) or `pipx install yt-dlp`, then restart the app.")?;
-    let mut files: Vec<_> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "json3"))
-        .collect();
-    files.sort_by_key(|p| p.as_os_str().len());
-    match files.first() {
-        Some(f) => serde_json::from_str(&std::fs::read_to_string(f).map_err(|e| e.to_string())?)
-            .map_err(|_| "The captions came back unreadable".into()),
-        None if out.status.success() => {
-            Err(format!("No '{language}' captions on this video. Try another language."))
+    let mut problem = None;
+    // The plain language first. Regional variants only when there is nothing else, because that
+    // pattern can match many translations and each one is a separate download.
+    for languages in [format!("{language},{language}-orig"), format!("{language}-.*")] {
+        problem = run_yt_dlp(id, &languages, dir)?;
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "json3"))
+            .collect();
+        files.sort_by_key(|p| p.as_os_str().len());
+        if let Some(f) = files.first() {
+            return serde_json::from_str(&std::fs::read_to_string(f).map_err(|e| e.to_string())?)
+                .map_err(|_| "The captions came back unreadable".into());
         }
-        None => {
-            let e = String::from_utf8_lossy(&out.stderr);
-            Err(format!(
-                "yt-dlp could not get captions: {}",
-                clip(e.lines().last().unwrap_or("unknown error"), 250)
-            ))
+        if problem.is_some() {
+            break;
         }
     }
+    Err(match problem {
+        Some(p) => format!("yt-dlp could not get captions: {p}"),
+        None => format!("No '{language}' captions on this video. Try another language."),
+    })
 }
 
 fn transcript(yt: &Yt, a: &Args) -> Out {
@@ -1510,7 +1536,7 @@ fn track(yt: &Yt, a: &Args) -> Out {
 
 fn status(yt: &Yt) -> Out {
     let key = match &yt.key {
-        None => format!("API key: not set. Free without it: keyword ideas, channel feeds, outliers across channels, titles, timing, tracking, transcripts. {NO_KEY}"),
+        None => format!("API key: not set. Keyword ideas, channels, outliers across channels, titles, timing and transcripts work without it. {NO_KEY}"),
         Some(_) => match yt.check_key() {
             Ok(()) => "API key: works".into(),
             Err(e) => format!("API key: problem. {e}"),
