@@ -134,8 +134,8 @@ header nav{display:flex;gap:24px}
   <ol class="steps">
     <li><div><h3>Get TubeSonar</h3>
       <div class="tabs" role="tablist" aria-label="Your system"><button role="tab" aria-selected="true" data-os="win">Windows</button><button role="tab" aria-selected="false" data-os="linux">Linux</button><button role="tab" aria-selected="false" data-os="mac">Mac</button></div>
-      <p class="small" id="how"></p>
-      <div class="cmd"><code id="cmd"></code><button type="button" data-copy="cmd">Copy</button></div>
+      <p class="small" id="how">Paste this into PowerShell:</p>
+      <div class="cmd"><code id="cmd">irm https://raw.githubusercontent.com/ToxinNozaki/tubesonar-mcp/main/install.ps1 | iex</code><button type="button" data-copy="cmd">Copy</button></div>
       <p class="small">It is one small file. If you have Claude Desktop, Claude Code or Cursor, it connects them for you. Restart them afterwards.</p></div></li>
     <li><div><h3>Add a free Google key</h3>
       <p class="small">Keyword ideas and the channels you name work without one. A key adds search across all of YouTube. It takes about two minutes and needs no card.</p>
